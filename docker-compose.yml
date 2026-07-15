@@ -1,0 +1,47 @@
+# docker-compose.yml
+version: '3.11'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: facebook_automation_db
+    environment:
+      POSTGRES_USER: facebook_user
+      POSTGRES_PASSWORD: facebook_pass
+      POSTGRES_DB: facebook_automation
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - automation_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U facebook_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: facebook_automation_app
+    environment:
+      DATABASE_URL: postgresql://postgres:asif2896@localhost:5432/facebook_automation
+      ADB_PATH: /usr/bin/adb
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+      - ./data:/app/data
+    networks:
+      - automation_network
+    restart: unless-stopped
+
+networks:
+  automation_network:
+    driver: bridge
+
+volumes:
+  postgres_data:

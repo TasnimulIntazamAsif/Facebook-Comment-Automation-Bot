@@ -1,0 +1,66 @@
+# models.py
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Index, TIMESTAMP
+from sqlalchemy.sql import func
+from sqlalchemy.orm import relationship
+from database import Base
+import datetime
+
+
+class Device(Base):
+    __tablename__ = "devices"
+
+    id = Column(Integer, primary_key=True, index=True)
+    device_ip = Column(String(50), unique=True, nullable=False, index=True)
+    device_name = Column(String(100))
+    status = Column(String(20), default='active')
+    last_active = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    comments = relationship("Comment", back_populates="device")
+    logs = relationship("CommentLog", back_populates="device")
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    device_id = Column(Integer, ForeignKey("devices.id"), nullable=False)
+    comment_text = Column(Text, nullable=False)
+    post_url = Column(Text, nullable=False)
+    status = Column(String(20), default='pending')  # pending, processing, success, failed
+    attempt_count = Column(Integer, default=0)
+    error_message = Column(Text, nullable=True)
+    posted_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    device = relationship("Device", back_populates="comments")
+    logs = relationship("CommentLog", back_populates="comment")
+
+
+class CommentLog(Base):
+    __tablename__ = "comment_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    comment_id = Column(Integer, ForeignKey("comments.id"), nullable=False)
+    device_id = Column(Integer, ForeignKey("devices.id"), nullable=False)
+    status = Column(String(20))
+    error_message = Column(Text, nullable=True)
+    response_time = Column(Integer, nullable=True)  # in milliseconds
+    created_at = Column(DateTime, server_default=func.now())
+
+    comment = relationship("Comment", back_populates="logs")
+    device = relationship("Device", back_populates="logs")
+
+
+class AutomationRun(Base):
+    __tablename__ = "automation_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    start_time = Column(DateTime, server_default=func.now())
+    end_time = Column(DateTime, nullable=True)
+    total_comments = Column(Integer, default=0)
+    successful_comments = Column(Integer, default=0)
+    failed_comments = Column(Integer, default=0)
+    status = Column(String(20), default='running')
