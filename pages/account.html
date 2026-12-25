@@ -1,66 +1,66 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>অ্যাকাউন্ট · FB Automation</title>
+<title>Account · FB Automation</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tailwind.css">
 <script src="/static/js/theme.js"></script>
 </head>
 <body>
 <main class="mx-auto max-w-2xl px-4 py-8">
-  <h1 class="page-title">⚙️ অ্যাকাউন্ট</h1>
+  <h1 class="page-title">⚙️ Account</h1>
   <p class="page-sub mb-6" id="who">&nbsp;</p>
 
   <section class="card mb-5">
-    <h2 class="card-title">প্রোফাইল</h2>
+    <h2 class="card-title">Profile</h2>
     <form id="profileForm" class="space-y-4">
       <div>
-        <label class="label" for="name">নাম</label>
+        <label class="label" for="name">Name</label>
         <input class="input" type="text" id="name" required maxlength="150">
       </div>
       <div>
-        <label class="label" for="email">ইমেইল</label>
+        <label class="label" for="email">Email</label>
         <input class="input" type="email" id="email" disabled>
         <p class="hint" id="googleInfo"></p>
       </div>
-      <button class="btn btn-primary" type="submit">সেভ করুন</button>
+      <button class="btn btn-primary" type="submit">Save</button>
     </form>
   </section>
 
   <section class="card mb-5">
-    <h2 class="card-title" id="pwTitle">পাসওয়ার্ড পরিবর্তন</h2>
+    <h2 class="card-title" id="pwTitle">Change password</h2>
     <div class="alert" id="pwAlert"></div>
     <form id="pwForm" class="space-y-4">
       <div id="currentWrap">
-        <label class="label" for="current">বর্তমান পাসওয়ার্ড</label>
+        <label class="label" for="current">Current password</label>
         <input class="input" type="password" id="current" autocomplete="current-password">
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <div>
-          <label class="label" for="newPw">নতুন পাসওয়ার্ড</label>
+          <label class="label" for="newPw">New password</label>
           <input class="input" type="password" id="newPw" required minlength="8" autocomplete="new-password">
         </div>
         <div>
-          <label class="label" for="newPw2">আবার লিখুন</label>
+          <label class="label" for="newPw2">Confirm new password</label>
           <input class="input" type="password" id="newPw2" required autocomplete="new-password">
         </div>
       </div>
-      <p class="hint !mt-0">কমপক্ষে ৮ অক্ষর, অক্ষর ও সংখ্যা দুটোই থাকতে হবে। অন্য সব ডিভাইস থেকে লগআউট হয়ে যাবে।</p>
-      <button class="btn btn-primary" type="submit">পাসওয়ার্ড সেভ করুন</button>
+      <p class="hint !mt-0">At least 8 characters, with both letters and numbers. You will be logged out on all other devices.</p>
+      <button class="btn btn-primary" type="submit">Save password</button>
     </form>
   </section>
 
   <section class="card">
-    <h2 class="card-title">থিম</h2>
+    <h2 class="card-title">Theme</h2>
     <div class="seg">
-      <label><input type="radio" name="theme" value="light" onchange="setTheme('light')"> ☀️ লাইট</label>
-      <label><input type="radio" name="theme" value="dark" onchange="setTheme('dark')"> 🌙 ডার্ক</label>
+      <label><input type="radio" name="theme" value="light" onchange="setTheme('light')"> ☀️ Light</label>
+      <label><input type="radio" name="theme" value="dark" onchange="setTheme('dark')"> 🌙 Dark</label>
     </div>
-    <p class="hint">ডিফল্ট লাইট মোড। আপনার পছন্দ এই ব্রাউজারে মনে থাকবে।</p>
+    <p class="hint">Light mode is the default. Your choice is remembered in this browser.</p>
   </section>
 </main>
 
@@ -73,10 +73,10 @@ function fill() {
   $('who').textContent = me.email;
   $('name').value = me.name;
   $('email').value = me.email;
-  $('googleInfo').textContent = me.google_linked ? '✅ Google অ্যাকাউন্ট লিংক করা আছে' : '';
+  $('googleInfo').textContent = me.google_linked ? '✅ Google account linked' : '';
   // Google-only accounts set a first password without the current one
   $('currentWrap').style.display = me.has_password ? 'block' : 'none';
-  $('pwTitle').textContent = me.has_password ? 'পাসওয়ার্ড পরিবর্তন' : 'পাসওয়ার্ড সেট করুন (ইমেইল দিয়েও লগইন করতে)';
+  $('pwTitle').textContent = me.has_password ? 'Change password' : 'Set a password (to also log in with email)';
 }
 
 $('profileForm').addEventListener('submit', async e => {
@@ -84,17 +84,17 @@ $('profileForm').addEventListener('submit', async e => {
   try {
     me = await api('/auth/me', {method: 'PATCH', json: {name: $('name').value}});
     fill();
-    toast('✅ সেভ হয়েছে');
+    toast('✅ Saved');
   } catch (err) { toast('❌ ' + err.message); }
 });
 
 $('pwForm').addEventListener('submit', async e => {
   e.preventDefault();
   hideAlert('pwAlert');
-  if ($('newPw').value !== $('newPw2').value) return showAlert('pwAlert', 'দুইটা পাসওয়ার্ড মিলছে না');
+  if ($('newPw').value !== $('newPw2').value) return showAlert('pwAlert', 'Passwords do not match');
   try {
     await api('/auth/change-password', {json: {current_password: $('current').value || null, new_password: $('newPw').value}});
-    showAlert('pwAlert', '✅ পাসওয়ার্ড পরিবর্তন হয়েছে', true);
+    showAlert('pwAlert', '✅ Password changed', true);
     $('pwForm').reset();
     me.has_password = true;
     fill();

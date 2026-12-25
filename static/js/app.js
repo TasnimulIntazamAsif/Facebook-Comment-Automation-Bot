@@ -103,25 +103,25 @@ function renderTopbar(me, links) {
       </nav>
       <div class="ml-auto flex items-center gap-1.5">
         ${themeButtonHtml()}
-        <a href="/account" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" title="অ্যাকাউন্ট">
+        <a href="/account" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" title="Account">
           <span class="inline-flex size-8 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">${initial}</span>
           <span class="hidden flex-col leading-tight sm:flex">
             <span class="font-semibold">${escapeHtml(me.name)}${me.role === 'admin' ? ' <span class="badge badge-brand ml-1 !py-0">Admin</span>' : ''}</span>
             <span class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(me.email)}</span>
           </span>
         </a>
-        <button class="btn btn-secondary btn-sm" onclick="logout()">লগআউট</button>
+        <button class="btn btn-secondary btn-sm" onclick="logout()">Log out</button>
       </div>
     </div>`;
   document.body.prepend(bar);
 }
 
 const ADMIN_LINKS = [
-  {href: '/admin', label: '🤖 অটোমেশন'},
-  {href: '/admin/users', label: '👥 ইউজার', id: 'navPending'},
+  {href: '/admin', label: '🤖 Automation'},
+  {href: '/admin/users', label: '👥 Users', id: 'navPending'},
 ];
 const USER_LINKS = [
-  {href: '/app', label: '🏠 হোম'},
+  {href: '/app', label: '🏠 Home'},
 ];
 
 /** Load the logged-in user and draw the top bar for their role */

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ইউজার · Admin</title>
+<title>Users · Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tailwind.css">
 <script src="/static/js/theme.js"></script>
 </head>
@@ -14,34 +14,34 @@
 <main class="mx-auto max-w-6xl px-4 py-8">
   <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div>
-      <h1 class="page-title">👥 ইউজার</h1>
-      <p class="page-sub">অ্যাকাউন্ট ভেরিফাই, নিয়ন্ত্রণ ও নতুন ইউজার তৈরি</p>
+      <h1 class="page-title">👥 Users</h1>
+      <p class="page-sub">Verify accounts, manage access and create users</p>
     </div>
-    <button class="btn btn-primary" onclick="openCreate()">+ নতুন ইউজার</button>
+    <button class="btn btn-primary" onclick="openCreate()">+ New user</button>
   </div>
 
   <section class="card !p-0 overflow-hidden">
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
       <div class="flex flex-wrap gap-2" id="tabs"></div>
-      <input class="input sm:!w-64" type="search" id="search" placeholder="🔍 নাম বা ইমেইল খুঁজুন">
+      <input class="input sm:!w-64" type="search" id="search" placeholder="🔍 Search name or email">
     </div>
     <div class="overflow-x-auto">
       <table class="table">
         <thead>
           <tr>
-            <th class="!pl-5">ইউজার</th>
-            <th>স্ট্যাটাস</th>
-            <th class="hidden md:table-cell">লগইন</th>
-            <th class="hidden lg:table-cell">সাইন আপ</th>
-            <th class="hidden lg:table-cell">শেষ লগইন</th>
-            <th class="!pr-5 text-right">অ্যাকশন</th>
+            <th class="!pl-5">User</th>
+            <th>Status</th>
+            <th class="hidden md:table-cell">Sign-in</th>
+            <th class="hidden lg:table-cell">Joined</th>
+            <th class="hidden lg:table-cell">Last login</th>
+            <th class="!pr-5 text-right">Actions</th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
     <div class="px-4 py-14 text-center text-sm muted" id="empty" style="display:none;">
-      <div class="mb-2 text-3xl">🗂️</div>এই তালিকায় কোনো ইউজার নেই
+      <div class="mb-2 text-3xl">🗂️</div>No users in this list
     </div>
   </section>
 </main>
@@ -50,24 +50,24 @@
 <div class="modal-bg" id="createModal">
   <div class="card w-full max-w-md shadow-2xl">
     <div class="mb-5 flex items-center justify-between">
-      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">নতুন ইউজার</h2>
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">New user</h2>
       <button class="btn btn-ghost btn-icon" onclick="closeModal('createModal')" aria-label="Close">✕</button>
     </div>
     <div class="alert" id="createAlert"></div>
     <form id="createForm" class="space-y-4">
-      <div><label class="label" for="cName">নাম</label><input class="input" type="text" id="cName" required maxlength="150"></div>
-      <div><label class="label" for="cEmail">ইমেইল</label><input class="input" type="email" id="cEmail" required></div>
+      <div><label class="label" for="cName">Name</label><input class="input" type="text" id="cName" required maxlength="150"></div>
+      <div><label class="label" for="cEmail">Email</label><input class="input" type="email" id="cEmail" required></div>
       <div>
-        <label class="label" for="cPassword">পাসওয়ার্ড</label>
+        <label class="label" for="cPassword">Password</label>
         <input class="input font-mono" type="text" id="cPassword" required minlength="8" autocomplete="off">
-        <p class="hint">ইউজারকে এই পাসওয়ার্ড জানিয়ে দিন। তিনি পরে অ্যাকাউন্ট পেজ থেকে বদলাতে পারবেন।</p>
+        <p class="hint">Share this password with the user. They can change it later from their Account page.</p>
       </div>
       <div>
-        <label class="label" for="cRole">রোল</label>
+        <label class="label" for="cRole">Role</label>
         <select class="input" id="cRole"><option value="user">User</option><option value="admin">Admin</option></select>
       </div>
-      <p class="hint">অ্যাডমিনের তৈরি করা অ্যাকাউন্ট সাথে সাথে অ্যাপ্রুভড থাকবে।</p>
-      <button class="btn btn-primary w-full" type="submit">তৈরি করুন</button>
+      <p class="hint">Accounts created by an admin are approved immediately.</p>
+      <button class="btn btn-primary w-full" type="submit">Create</button>
     </form>
   </div>
 </div>
@@ -76,18 +76,18 @@
 <div class="modal-bg" id="pwModal">
   <div class="card w-full max-w-md shadow-2xl">
     <div class="mb-1 flex items-center justify-between">
-      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">পাসওয়ার্ড সেট করুন</h2>
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Set password</h2>
       <button class="btn btn-ghost btn-icon" onclick="closeModal('pwModal')" aria-label="Close">✕</button>
     </div>
     <p class="mb-5 text-sm muted" id="pwWho"></p>
     <div class="alert" id="pwAlert"></div>
     <form id="pwForm" class="space-y-4">
       <div>
-        <label class="label" for="pwValue">নতুন পাসওয়ার্ড</label>
+        <label class="label" for="pwValue">New password</label>
         <input class="input font-mono" type="text" id="pwValue" required minlength="8" autocomplete="off">
-        <p class="hint">ইউজার সব জায়গা থেকে লগআউট হয়ে যাবে।</p>
+        <p class="hint">The user will be logged out everywhere.</p>
       </div>
-      <button class="btn btn-primary w-full" type="submit">সেভ করুন</button>
+      <button class="btn btn-primary w-full" type="submit">Save</button>
     </form>
   </div>
 </div>
@@ -95,17 +95,17 @@
 <script src="/static/js/app.js"></script>
 <script>
 const TABS = [
-  {key: 'pending', label: '⏳ অপেক্ষমাণ'},
-  {key: 'active', label: '✅ সক্রিয়'},
-  {key: 'suspended', label: '⛔ সাসপেন্ডেড'},
-  {key: 'rejected', label: '✕ রিজেক্টেড'},
-  {key: '', label: 'সব'},
+  {key: 'pending', label: '⏳ Pending'},
+  {key: 'active', label: '✅ Active'},
+  {key: 'suspended', label: '⛔ Suspended'},
+  {key: 'rejected', label: '✕ Rejected'},
+  {key: '', label: 'All'},
 ];
 const STATUS_BADGE = {
-  pending: ['badge-amber', 'অপেক্ষমাণ'],
-  active: ['badge-green', 'সক্রিয়'],
-  suspended: ['badge-red', 'সাসপেন্ডেড'],
-  rejected: ['badge-muted', 'রিজেক্টেড'],
+  pending: ['badge-amber', 'Pending'],
+  active: ['badge-green', 'Active'],
+  suspended: ['badge-red', 'Suspended'],
+  rejected: ['badge-muted', 'Rejected'],
 };
 let me = null;
 let tab = new URLSearchParams(location.search).get('status');
@@ -131,13 +131,13 @@ function actionsFor(u) {
   const self = u.id === me.id;
   const out = [];
   if (u.status === 'pending') {
-    out.push(b('✓ অ্যাপ্রুভ', 'approve', 'btn-success'), b('✕ রিজেক্ট', 'reject', 'btn-danger'));
+    out.push(b('✓ Approve', 'approve', 'btn-success'), b('✕ Reject', 'reject', 'btn-danger'));
   } else if (u.status === 'active') {
-    if (!self) out.push(b(u.role === 'admin' ? 'User বানান' : 'Admin বানান', 'toggleRole'));
-    out.push(b('🔑 পাসওয়ার্ড', 'openPassword'));
-    if (!self) out.push(b('⛔ সাসপেন্ড', 'suspend', 'btn-danger'));
+    if (!self) out.push(b(u.role === 'admin' ? 'Make user' : 'Make admin', 'toggleRole'));
+    out.push(b('🔑 Password', 'openPassword'));
+    if (!self) out.push(b('⛔ Suspend', 'suspend', 'btn-danger'));
   } else {
-    out.push(b('↺ সক্রিয় করুন', 'reactivate', 'btn-success'));
+    out.push(b('↺ Reactivate', 'reactivate', 'btn-success'));
   }
   if (!self && u.status !== 'pending') out.push(b('🗑', 'remove', 'btn-danger'));
   return out.join('');
@@ -150,14 +150,14 @@ function render() {
   $('empty').style.display = users.length ? 'none' : 'block';
   for (const u of users) {
     const [cls, label] = STATUS_BADGE[u.status] || ['badge-muted', u.status];
-    const method = [u.has_password ? 'ইমেইল' : '', u.google_linked ? 'Google' : ''].filter(Boolean).join(' + ') || '—';
+    const method = [u.has_password ? 'Email' : '', u.google_linked ? 'Google' : ''].filter(Boolean).join(' + ') || '—';
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td class="!pl-5">
         <div class="flex items-center gap-3">
           <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">${escapeHtml((u.name || u.email).trim().charAt(0).toUpperCase())}</span>
           <div class="min-w-0">
-            <div class="font-semibold text-slate-900 dark:text-white">${escapeHtml(u.name)} ${u.role === 'admin' ? '<span class="badge badge-brand ml-1">Admin</span>' : ''} ${u.id === me.id ? '<span class="text-xs font-normal muted">(আপনি)</span>' : ''}</div>
+            <div class="font-semibold text-slate-900 dark:text-white">${escapeHtml(u.name)} ${u.role === 'admin' ? '<span class="badge badge-brand ml-1">Admin</span>' : ''} ${u.id === me.id ? '<span class="text-xs font-normal muted">(you)</span>' : ''}</div>
             <div class="truncate text-xs muted">${escapeHtml(u.email)}</div>
           </div>
         </div>
@@ -196,38 +196,38 @@ async function act(path, body, okMsg) {
   } catch (e) { toast('❌ ' + e.message); }
 }
 
-function approve(id) { act(`/api/admin/users/${id}/approve`, null, `✅ ${byId(id).email} অ্যাপ্রুভ হয়েছে`); }
-function reactivate(id) { act(`/api/admin/users/${id}/reactivate`, null, `✅ ${byId(id).email} সক্রিয় হয়েছে`); }
+function approve(id) { act(`/api/admin/users/${id}/approve`, null, `✅ ${byId(id).email} approved`); }
+function reactivate(id) { act(`/api/admin/users/${id}/reactivate`, null, `✅ ${byId(id).email} reactivated`); }
 
 function reject(id) {
-  const reason = prompt(`${byId(id).email} রিজেক্ট করবেন?\nকারণ (optional, ইউজার দেখতে পাবে):`);
+  const reason = prompt(`Reject ${byId(id).email}?\nReason (optional, shown to the user):`);
   if (reason === null) return;
-  act(`/api/admin/users/${id}/reject`, {reason: reason.trim() || null}, 'রিজেক্ট করা হয়েছে');
+  act(`/api/admin/users/${id}/reject`, {reason: reason.trim() || null}, 'Rejected');
 }
 
 function suspend(id) {
-  const reason = prompt(`${byId(id).email} সাসপেন্ড করবেন? সাথে সাথে লগআউট হয়ে যাবে।\nকারণ (optional):`);
+  const reason = prompt(`Suspend ${byId(id).email}? They will be logged out immediately.\nReason (optional):`);
   if (reason === null) return;
-  act(`/api/admin/users/${id}/suspend`, {reason: reason.trim() || null}, 'সাসপেন্ড করা হয়েছে');
+  act(`/api/admin/users/${id}/suspend`, {reason: reason.trim() || null}, 'Suspended');
 }
 
 async function toggleRole(id) {
   const u = byId(id);
   const role = u.role === 'admin' ? 'user' : 'admin';
-  if (!confirm(`${u.email} কে ${role === 'admin' ? 'Admin' : 'সাধারণ User'} বানাবেন?`)) return;
+  if (!confirm(`Make ${u.email} ${role === 'admin' ? 'an admin' : 'a regular user'}?`)) return;
   try {
     await api(`/api/admin/users/${id}`, {method: 'PATCH', json: {role}});
-    toast('রোল পরিবর্তন হয়েছে');
+    toast('Role changed');
     load();
   } catch (e) { toast('❌ ' + e.message); }
 }
 
 async function remove(id) {
   const u = byId(id);
-  if (!confirm(`${u.email} অ্যাকাউন্ট স্থায়ীভাবে মুছে ফেলবেন? এটা ফেরানো যাবে না।`)) return;
+  if (!confirm(`Permanently delete ${u.email}? This cannot be undone.`)) return;
   try {
     await api(`/api/admin/users/${id}`, {method: 'DELETE'});
-    toast('মুছে ফেলা হয়েছে');
+    toast('Deleted');
     load();
   } catch (e) { toast('❌ ' + e.message); }
 }
@@ -248,7 +248,7 @@ $('createForm').addEventListener('submit', async e => {
       name: $('cName').value, email: $('cEmail').value, password: $('cPassword').value, role: $('cRole').value,
     }});
     closeModal('createModal');
-    toast(`✅ ${u.email} তৈরি হয়েছে`);
+    toast(`✅ ${u.email} created`);
     tab = 'active';
     load();
   } catch (err) { showAlert('createAlert', err.message); }
@@ -269,7 +269,7 @@ $('pwForm').addEventListener('submit', async e => {
   try {
     await api(`/api/admin/users/${pwUserId}/set-password`, {json: {password: $('pwValue').value}});
     closeModal('pwModal');
-    toast('✅ পাসওয়ার্ড সেট হয়েছে');
+    toast('✅ Password set');
   } catch (err) { showAlert('pwAlert', err.message); }
 });
 

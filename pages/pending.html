@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>অ্যাপ্রুভালের অপেক্ষায় · FB Automation</title>
+<title>Awaiting approval · FB Automation</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tailwind.css">
 <script src="/static/js/theme.js"></script>
 </head>
@@ -21,15 +21,15 @@
 
     <div class="card p-8 text-center">
       <div class="mx-auto mb-5 flex size-16 items-center justify-center rounded-full bg-amber-50 text-3xl ring-8 ring-amber-50/50 dark:bg-amber-500/10 dark:ring-amber-500/5">⏳</div>
-      <h1 class="text-xl font-bold text-slate-900 dark:text-white">অ্যাডমিনের অ্যাপ্রুভালের অপেক্ষায়</h1>
+      <h1 class="text-xl font-bold text-slate-900 dark:text-white">Waiting for admin approval</h1>
       <p class="mt-1 text-sm font-medium text-brand-600 dark:text-brand-400" id="who">&nbsp;</p>
       <p class="mt-4 mb-6 text-sm leading-relaxed muted">
-        আপনার অ্যাকাউন্ট তৈরি হয়েছে। অ্যাডমিন ভেরিফাই করলেই আপনি সিস্টেম ব্যবহার করতে পারবেন।
-        এই পেজ নিজে থেকেই চেক করতে থাকবে।
+        Your account has been created. You can use the system as soon as an admin verifies it.
+        This page checks automatically.
       </p>
       <div class="flex justify-center gap-2">
-        <button class="btn btn-secondary" onclick="check(true)">↻ আবার চেক করুন</button>
-        <button class="btn btn-ghost" onclick="logout()">লগআউট</button>
+        <button class="btn btn-secondary" onclick="check(true)">↻ Check again</button>
+        <button class="btn btn-ghost" onclick="logout()">Log out</button>
       </div>
     </div>
   </div>
@@ -44,7 +44,7 @@ async function check(manual) {
     const me = await api('/auth/me');
     $('who').textContent = `${me.name} (${me.email})`;
     if (me.status === 'active') location.href = me.role === 'admin' ? '/admin' : '/app';
-    else if (manual) toast('এখনো অ্যাপ্রুভ হয়নি');
+    else if (manual) toast('Not approved yet');
   } catch (e) {
     // Rejected / suspended accounts are logged out by the server
     if (manual) toast(e.message);

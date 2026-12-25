@@ -1,81 +1,81 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>অটোমেশন · Admin</title>
+<title>Automation · Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tailwind.css">
 <script src="/static/js/theme.js"></script>
 </head>
 <body>
 <main class="mx-auto max-w-6xl space-y-5 px-4 py-8">
   <div>
-    <h1 class="page-title">🤖 অটোমেশন</h1>
-    <p class="page-sub">ডিভাইস-wise লাইক, কমেন্ট ও শেয়ার কন্ট্রোল প্যানেল</p>
+    <h1 class="page-title">🤖 Automation</h1>
+    <p class="page-sub">Per-device like, comment and share control panel</p>
   </div>
 
   <!-- Post URL -->
   <section class="card">
-    <h2 class="card-title">🔗 পোস্ট URL</h2>
+    <h2 class="card-title">🔗 Post URL</h2>
     <input class="input" type="text" id="postUrl" placeholder="https://www.facebook.com/share/p/...">
   </section>
 
   <!-- Actions -->
   <section class="card">
-    <h2 class="card-title">✅ কী কী করবে</h2>
+    <h2 class="card-title">✅ Actions</h2>
     <div class="grid gap-3 md:grid-cols-3">
       <div class="action-tile" id="tile-like">
         <label class="mb-3 flex cursor-pointer items-center gap-2.5 text-base font-semibold text-slate-900 dark:text-white">
-          <input class="checkbox size-5" type="checkbox" id="actLike" onchange="syncActions()"> 👍 লাইক
+          <input class="checkbox size-5" type="checkbox" id="actLike" onchange="syncActions()"> 👍 Like
         </label>
         <div class="tile-body">
-          <label class="label" for="delayLike">শুরুর আগে অপেক্ষা (sec)</label>
+          <label class="label" for="delayLike">Wait before starting (sec)</label>
           <input class="input" type="number" id="delayLike" value="0" min="0">
         </div>
       </div>
       <div class="action-tile" id="tile-comment">
         <label class="mb-3 flex cursor-pointer items-center gap-2.5 text-base font-semibold text-slate-900 dark:text-white">
-          <input class="checkbox size-5" type="checkbox" id="actComment" checked onchange="syncActions()"> 💬 কমেন্ট
+          <input class="checkbox size-5" type="checkbox" id="actComment" checked onchange="syncActions()"> 💬 Comment
         </label>
         <div class="tile-body">
-          <label class="label" for="delayComment">আগের কাজের পর অপেক্ষা (sec)</label>
+          <label class="label" for="delayComment">Wait after previous action (sec)</label>
           <input class="input" type="number" id="delayComment" value="5" min="0">
-          <p class="hint">কমেন্ট টেক্সট নিচের ডিভাইস টেবিলে প্রতিটা ডিভাইসের জন্য লিখুন</p>
+          <p class="hint">Write the comment for each device in the device table below</p>
         </div>
       </div>
       <div class="action-tile" id="tile-share">
         <label class="mb-3 flex cursor-pointer items-center gap-2.5 text-base font-semibold text-slate-900 dark:text-white">
-          <input class="checkbox size-5" type="checkbox" id="actShare" onchange="syncActions()"> ↗️ শেয়ার <span class="text-xs font-normal muted">(নিজের প্রোফাইলে)</span>
+          <input class="checkbox size-5" type="checkbox" id="actShare" onchange="syncActions()"> ↗️ Share <span class="text-xs font-normal muted">(to own profile)</span>
         </label>
         <div class="tile-body space-y-3">
           <div>
-            <label class="label" for="delayShare">আগের কাজের পর অপেক্ষা (sec)</label>
+            <label class="label" for="delayShare">Wait after previous action (sec)</label>
             <input class="input" type="number" id="delayShare" value="5" min="0">
           </div>
           <div>
-            <label class="label" for="shareText">শেয়ারের সাথে লেখা <span class="font-normal muted">(optional)</span></label>
-            <input class="input" type="text" id="shareText" placeholder="যেমন: Check this out!">
+            <label class="label" for="shareText">Share caption <span class="font-normal muted">(optional)</span></label>
+            <input class="input" type="text" id="shareText" placeholder="e.g. Check this out!">
           </div>
         </div>
       </div>
     </div>
-    <p class="hint mt-3">প্রতিটা ডিভাইসে ক্রম: লাইক → কমেন্ট → শেয়ার। যেগুলো সিলেক্ট করবেন শুধু সেগুলোই হবে — একটা, দুইটা বা তিনটাই একসাথে।</p>
+    <p class="hint mt-3">Order on each device: Like → Comment → Share. Only the selected actions run: one, two or all three.</p>
   </section>
 
   <!-- Device config -->
   <section class="card">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h2 class="card-title !mb-0">🖥️ ডিভাইস কনফিগ</h2>
+      <h2 class="card-title !mb-0">🖥️ Devices</h2>
       <div class="flex flex-wrap gap-1.5">
-        <button class="btn btn-secondary btn-sm" id="selToggleBtn" onclick="toggleSelectAll()">☑ সব সিলেক্ট</button>
+        <button class="btn btn-secondary btn-sm" id="selToggleBtn" onclick="toggleSelectAll()">☑ Select all</button>
         <button class="btn btn-secondary btn-sm" onclick="refreshAdb()">↻ ADB Refresh</button>
         <button class="btn btn-secondary btn-sm" onclick="checkFbLogin()">🔐 FB Login Check</button>
-        <button class="btn btn-secondary btn-sm" id="kbBtn" onclick="checkKeyboard()">⌨️ বাংলা কীবোর্ড</button>
-        <button class="btn btn-secondary btn-sm" onclick="addMissingOnline()">+ Online গুলো যোগ করো</button>
-        <button class="btn btn-secondary btn-sm" onclick="addDeviceRow()">+ ডিভাইস</button>
+        <button class="btn btn-secondary btn-sm" id="kbBtn" onclick="checkKeyboard()">⌨️ Bangla keyboard</button>
+        <button class="btn btn-secondary btn-sm" onclick="addMissingOnline()">+ Add online devices</button>
+        <button class="btn btn-secondary btn-sm" onclick="addDeviceRow()">+ Device</button>
         <button class="btn btn-primary btn-sm" onclick="saveDevices()">💾 Save Config</button>
       </div>
     </div>
@@ -95,28 +95,28 @@
         <tbody id="deviceRows"></tbody>
       </table>
     </div>
-    <div class="py-8 text-center text-sm muted" id="deviceEmpty" style="display:none;">কোনো ডিভাইস নেই — "+ ডিভাইস" চেপে add করুন বা "Online গুলো যোগ করো" চাপুন</div>
+    <div class="py-8 text-center text-sm muted" id="deviceEmpty" style="display:none;">No devices — click "+ Device" or "Add online devices"</div>
   </section>
 
   <!-- Timer / run settings -->
   <section class="card">
-    <h2 class="card-title">⏱️ টাইমার ও রান সেটিংস</h2>
+    <h2 class="card-title">⏱️ Timer & run settings</h2>
     <div class="mb-5 grid gap-6 md:grid-cols-2">
       <div>
-        <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">কখন শুরু হবে</h3>
+        <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">When to start</h3>
         <div class="seg">
-          <label><input type="radio" name="startMode" value="now" checked onchange="syncTimer()"> এখনই</label>
-          <label><input type="radio" name="startMode" value="at" onchange="syncTimer()"> নির্দিষ্ট সময়ে</label>
+          <label><input type="radio" name="startMode" value="now" checked onchange="syncTimer()"> Now</label>
+          <label><input type="radio" name="startMode" value="at" onchange="syncTimer()"> At a set time</label>
         </div>
         <div id="startAtWrap" class="mt-3" style="display:none;">
           <input class="input sm:!w-64" type="datetime-local" id="startAt">
         </div>
       </div>
       <div>
-        <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">এক ডিভাইস থেকে পরের ডিভাইসে বিরতি</h3>
+        <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">Gap between devices</h3>
         <div class="seg">
-          <label><input type="radio" name="gapMode" value="delay" checked onchange="syncTimer()"> র‍্যান্ডম বিরতি</label>
-          <label><input type="radio" name="gapMode" value="spread" onchange="syncTimer()"> মোট ডিউরেশন</label>
+          <label><input type="radio" name="gapMode" value="delay" checked onchange="syncTimer()"> Random gap</label>
+          <label><input type="radio" name="gapMode" value="spread" onchange="syncTimer()"> Total duration</label>
         </div>
         <div id="gapDelayWrap" class="mt-3 flex gap-3">
           <div class="w-32">
@@ -130,7 +130,7 @@
         </div>
         <div id="gapSpreadWrap" class="mt-3" style="display:none;">
           <div class="w-56">
-            <label class="label" for="spreadMin">সব ডিভাইস শেষ করবে (মিনিটে)</label>
+            <label class="label" for="spreadMin">Finish all devices within (minutes)</label>
             <input class="input" type="number" id="spreadMin" value="30" min="1">
           </div>
           <p class="hint" id="spreadHint"></p>
@@ -139,21 +139,21 @@
     </div>
     <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
       <p class="grow text-sm font-medium text-slate-600 dark:text-slate-300" id="planHint"></p>
-      <button class="btn btn-primary" id="startBtn" onclick="startPosting()">🚀 শুরু করুন</button>
+      <button class="btn btn-primary" id="startBtn" onclick="startPosting()">🚀 Start</button>
       <button class="btn btn-danger" id="stopBtn" onclick="stopAutomation()" disabled>⏹ Stop</button>
     </div>
     <div class="mt-4 flex flex-wrap items-center gap-2.5" id="statPanel" style="display:none;">
       <span class="pill">Status: <b id="runState">-</b></span>
-      <span class="pill">সফল: <b id="statOk" class="text-emerald-600 dark:text-emerald-400">0</b></span>
-      <span class="pill">ফেল: <b id="statFail" class="text-rose-600 dark:text-rose-400">0</b></span>
-      <span class="pill">বাকি: <b id="statLeft">0</b></span>
+      <span class="pill">Done: <b id="statOk" class="text-emerald-600 dark:text-emerald-400">0</b></span>
+      <span class="pill">Failed: <b id="statFail" class="text-rose-600 dark:text-rose-400">0</b></span>
+      <span class="pill">Left: <b id="statLeft">0</b></span>
     </div>
     <div class="progress" id="progWrap" style="display:none;"><div id="progBar"></div></div>
   </section>
 
   <!-- Results -->
   <section class="card">
-    <h2 class="card-title">📋 রেজাল্ট (সর্বশেষ রান)</h2>
+    <h2 class="card-title">📋 Results (latest run)</h2>
     <div class="-mx-5 overflow-x-auto">
       <table class="table">
         <thead>
@@ -162,7 +162,7 @@
         <tbody id="resultRows"></tbody>
       </table>
     </div>
-    <div class="py-8 text-center text-sm muted" id="resultEmpty">এখনো কোনো রান হয়নি।</div>
+    <div class="py-8 text-center text-sm muted" id="resultEmpty">No runs yet.</div>
   </section>
 </main>
 
@@ -186,8 +186,8 @@ function renderDevices() {
                   : fb === 'unknown' ? '<span class="status-offline">FB ?</span>'
                   : fb === 'error' ? '<span class="text-xs font-medium text-rose-600 dark:text-rose-400">error</span>'
                   : '';
-    const kbBadge = d.kb === true ? '<span class="status-online">বাংলা ✓</span>'
-                  : d.kb === false ? '<span class="text-xs font-medium text-amber-600 dark:text-amber-400">বাংলা ✗</span>'
+    const kbBadge = d.kb === true ? '<span class="status-online">Bangla ✓</span>'
+                  : d.kb === false ? '<span class="text-xs font-medium text-amber-600 dark:text-amber-400">Bangla ✗</span>'
                   : '';
     tr.innerHTML = `
       <td class="!pl-5"><input class="checkbox" type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateHeadCheck()"></td>
@@ -195,8 +195,8 @@ function renderDevices() {
       <td><input class="input font-mono !py-2 text-xs" type="text" value="${escapeHtml(d.serial)}" onchange="devices[${i}].serial=this.value"></td>
       <td><input class="input !py-2" type="text" value="${escapeHtml(d.name)}" placeholder="(optional)" onchange="devices[${i}].name=this.value"></td>
       <td class="whitespace-nowrap leading-relaxed"><span class="dot ${online ? 'on' : 'off'}"></span><span class="${online ? 'status-online' : 'status-offline'}">${online ? 'online' : 'offline'}</span>${fbBadge ? '<br>' + fbBadge : ''}${kbBadge ? '<br>' + kbBadge : ''}</td>
-      <td class="comment-col"><textarea class="input min-h-10 resize-y !py-2" rows="2" placeholder="এই ডিভাইসের কমেন্ট লিখুন (বাংলা বা English)..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
-      <td class="!pr-5"><button class="del-btn" title="ডিভাইস মুছুন" onclick="devices.splice(${i},1);renderDevices()">✕</button></td>`;
+      <td class="comment-col"><textarea class="input min-h-10 resize-y !py-2" rows="2" placeholder="Comment for this device (Bangla or English)..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
+      <td class="!pr-5"><button class="del-btn" title="Remove device" onclick="devices.splice(${i},1);renderDevices()">✕</button></td>`;
     tb.appendChild(tr);
   });
   $('deviceEmpty').style.display = devices.length ? 'none' : 'block';
@@ -208,7 +208,7 @@ function updateHeadCheck() {
   const head = $('headCheck');
   if (!devices.length) { head.checked = false; }
   else { head.checked = devices.every(d => d.selected); }
-  $('selToggleBtn').textContent = devices.every(d => d.selected) ? '☐ সিলেক্ট বাদ' : '☑ সব সিলেক্ট';
+  $('selToggleBtn').textContent = devices.every(d => d.selected) ? '☐ Deselect all' : '☑ Select all';
   updatePlanHint();
 }
 
@@ -233,12 +233,12 @@ async function refreshAdb() {
     const res = await api('/api/admin/adb/devices');
     adbOnline = new Set((res.devices || []).filter(d => d.state === 'online').map(d => d.serial));
     renderDevices();
-    toast(`ADB-তে ${adbOnline.size}টা ডিভাইস online আছে`);
+    toast(`${adbOnline.size} devices online in ADB`);
   } catch (e) { toast('ADB refresh error: ' + e.message); }
 }
 
 async function checkFbLogin() {
-  toast('🔐 FB login check চলছে (সব ডিভাইসে FB open হবে, ~১ মিনিট লাগবে)...');
+  toast('🔐 Checking FB login (opens FB on every device, takes ~1 minute)...');
   try {
     const res = await api('/api/admin/adb/fb-login');
     let ok = 0, out = 0;
@@ -249,7 +249,7 @@ async function checkFbLogin() {
       if (r.state === 'logged_out') out++;
     }
     renderDevices();
-    toast(`FB OK: ${ok} | logged out: ${out} | বাকি: ${(res.devices || []).length - ok - out}`);
+    toast(`FB OK: ${ok} | logged out: ${out} | other: ${(res.devices || []).length - ok - out}`);
   } catch (e) { toast('FB login check error: ' + e.message); }
 }
 
@@ -266,11 +266,11 @@ async function checkKeyboard() {
     }
     renderDevices();
     const missing = devices.filter(d => d.selected && d.kb === false).map(d => d.serial.trim());
-    if (!missing.length) return toast('⌨️ সিলেক্ট করা সব ডিভাইসে বাংলা কীবোর্ড আছে');
-    if (!confirm(`${missing.length}টা সিলেক্টেড ডিভাইসে বাংলা কীবোর্ড (ADBKeyBoard) নেই।\n\n` +
-                 `এখনই ইনস্টল করবেন? ফোনের কীবোর্ড পাল্টাবে না — শুধু টাইপ করার সময় এটা ব্যবহার হবে।\n\n` +
+    if (!missing.length) return toast('⌨️ All selected devices have the Bangla keyboard');
+    if (!confirm(`${missing.length} selected devices don't have the Bangla keyboard (ADBKeyBoard).\n\n` +
+                 `Install it now? The phone's keyboard won't change; it is only used while typing.\n\n` +
                  missing.join('\n'))) return;
-    toast(`⌨️ ${missing.length}টা ডিভাইসে ইনস্টল হচ্ছে...`);
+    toast(`⌨️ Installing on ${missing.length} devices...`);
     const inst = await api('/api/admin/adb/keyboard/install', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -284,7 +284,7 @@ async function checkKeyboard() {
       if (r.installed) ok++; else failed.push(`${r.serial}: ${r.error || 'failed'}`);
     }
     renderDevices();
-    toast(failed.length ? `⌨️ ইনস্টল: ${ok} সফল, ${failed.length} ফেল — ${failed.join(' | ')}` : `⌨️ ${ok}টা ডিভাইসে ইনস্টল হয়েছে`);
+    toast(failed.length ? `⌨️ Installed: ${ok} done, ${failed.length} failed — ${failed.join(' | ')}` : `⌨️ Installed on ${ok} devices`);
   } catch (e) {
     toast('Keyboard error: ' + e.message);
   } finally {
@@ -303,7 +303,7 @@ async function addMissingOnline() {
     }
     adbOnline = new Set(online);
     renderDevices();
-    toast(added ? `${added}টা নতুন ডিভাইস যোগ হলো` : 'সব online ডিভাইস আগেই আছে');
+    toast(added ? `${added} new devices added` : 'All online devices are already listed');
   } catch (e) { toast('Error: ' + e.message); }
 }
 
@@ -315,12 +315,12 @@ async function saveDevices() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({devices: list})
     });
-    toast(`💾 ${list.length}টা ডিভাইস config.json-এ সেভ হয়েছে`);
+    toast(`💾 ${list.length} devices saved to config.json`);
   } catch (e) { toast('Save error: ' + e.message); }
 }
 
 const ACTIONS = ['like', 'comment', 'share'];
-const STATUS_TEXT = {success: 'সফল', failed: 'ফেল', processing: 'চলছে…', pending: 'অপেক্ষায়', skipped: 'বাদ'};
+const STATUS_TEXT = {success: 'Done', failed: 'Failed', processing: 'Running…', pending: 'Waiting', skipped: 'Skipped'};
 let countdownTimer = null;
 
 function selectedActions() {
@@ -356,34 +356,34 @@ function toLocalInput(d) {
 function updatePlanHint() {
   const n = devices.filter(d => d.selected).length;
   const acts = selectedActions();
-  const names = {like: 'লাইক', comment: 'কমেন্ট', share: 'শেয়ার'};
+  const names = {like: 'Like', comment: 'Comment', share: 'Share'};
   const spread = document.querySelector('input[name=gapMode]:checked')?.value === 'spread';
   const mins = parseFloat($('spreadMin')?.value);
   if (spread && n && mins > 0) {
-    $('spreadHint').textContent = `প্রতি ~${Math.round(mins * 60 / n)} সেকেন্ড পর পর একটা করে ডিভাইস শুরু হবে`;
+    $('spreadHint').textContent = `A device starts about every ${Math.round(mins * 60 / n)} seconds`;
   }
   $('planHint').textContent = acts.length
-    ? `${n}টা ডিভাইসে: ${acts.map(a => names[a]).join(' → ')}`
-    : '⚠️ অন্তত একটা কাজ সিলেক্ট করুন';
+    ? `${n} devices: ${acts.map(a => names[a]).join(' → ')}`
+    : '⚠️ Select at least one action';
 }
 
 async function startPosting() {
   const url = $('postUrl').value.trim();
   const actions = selectedActions();
-  if (!url) return toast('⚠️ পোস্ট URL দিন');
-  if (!actions.length) return toast('⚠️ লাইক, কমেন্ট বা শেয়ার — অন্তত একটা সিলেক্ট করুন');
+  if (!url) return toast('⚠️ Enter the post URL');
+  if (!actions.length) return toast('⚠️ Select at least one of Like, Comment or Share');
 
   const chosen = devices.filter(d => d.selected && (d.serial || '').trim());
-  if (!chosen.length) return toast('⚠️ কোনো ডিভাইস সিলেক্ট করা নেই');
+  if (!chosen.length) return toast('⚠️ No devices selected');
   if (actions.includes('comment')) {
     const empty = chosen.filter(d => !(d.comment || '').trim());
-    if (empty.length) return toast(`⚠️ ${empty.length}টা সিলেক্টেড ডিভাইসে কমেন্ট খালি — লিখুন বা সিলেক্ট বাদ দিন`);
+    if (empty.length) return toast(`⚠️ ${empty.length} selected devices have no comment. Write one or deselect them.`);
   }
 
   const shareBangla = actions.includes('share') && !isAscii($('shareText').value.trim());
   const noKb = chosen.filter(d => d.kb === false &&
     ((actions.includes('comment') && !isAscii((d.comment || '').trim())) || shareBangla));
-  if (noKb.length) return toast(`⚠️ ${noKb.length}টা ডিভাইসে বাংলা কীবোর্ড নেই — "⌨️ বাংলা কীবোর্ড" চেপে ইনস্টল করুন`);
+  if (noKb.length) return toast(`⚠️ ${noKb.length} devices don't have the Bangla keyboard. Install it with "⌨️ Bangla keyboard".`);
 
   const num = id => { const v = parseFloat($(id).value); return isNaN(v) ? null : v; };
   const body = {
@@ -401,8 +401,8 @@ async function startPosting() {
   }
   if (document.querySelector('input[name=startMode]:checked').value === 'at') {
     const v = $('startAt').value;
-    if (!v) return toast('⚠️ শুরুর সময় দিন');
-    if (new Date(v) <= new Date()) return toast('⚠️ শুরুর সময় ভবিষ্যতের হতে হবে');
+    if (!v) return toast('⚠️ Enter a start time');
+    if (new Date(v) <= new Date()) return toast('⚠️ The start time must be in the future');
     body.start_at = v + ':00';
   }
 
@@ -413,8 +413,8 @@ async function startPosting() {
       body: JSON.stringify(body)
     });
     toast(res.status === 'scheduled'
-      ? `⏰ শিডিউল হয়েছে — ${new Date(res.start_at).toLocaleString()} এ শুরু হবে`
-      : `🚀 শুরু হয়েছে — ${res.total_devices}টা ডিভাইস, ${res.total_actions}টা কাজ`);
+      ? `⏰ Scheduled: starts ${new Date(res.start_at).toLocaleString()}`
+      : `🚀 Started: ${res.total_devices} devices, ${res.total_actions} actions`);
     showRunning();
     pollStatus(res.run_id);
   } catch (e) {
@@ -432,7 +432,7 @@ function showRunning() {
 async function stopAutomation() {
   try {
     await api('/api/admin/automation/stop', {method: 'POST'});
-    toast('⏹ Stop signal পাঠানো হয়েছে — চলমান কাজ শেষ হলে থামবে');
+    toast('⏹ Stop requested. It stops after the current action finishes.');
   } catch (e) { toast(e.message); }
 }
 
@@ -443,7 +443,7 @@ function setCountdown(target) {
   const draw = () => {
     const s = Math.max(0, Math.round((t - Date.now()) / 1000));
     const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
-    $('runState').textContent = `⏰ শুরু হবে ${h ? h + 'ঘ ' : ''}${m}মি ${sec}সে পর`;
+    $('runState').textContent = `⏰ Starts in ${h ? h + 'h ' : ''}${m}m ${sec}s`;
   };
   draw();
   countdownTimer = setInterval(draw, 1000);
@@ -465,7 +465,7 @@ async function pollStatus(runId) {
       if (st.state === 'scheduled') setCountdown(st.scheduled_start);
       else {
         setCountdown(null);
-        $('runState').textContent = {running: 'চলছে…', stopping: 'থামছে…', idle: 'সম্পন্ন'}[st.state] || st.state;
+        $('runState').textContent = {running: 'Running…', stopping: 'Stopping…', idle: 'Finished'}[st.state] || st.state;
       }
       $('statOk').textContent = ok;
       $('statFail').textContent = fail;
@@ -479,7 +479,7 @@ async function pollStatus(runId) {
         $('startBtn').disabled = false;
         $('stopBtn').disabled = true;
         polling = false;
-        toast(`✅ শেষ — সফল ${ok}, ফেল ${fail}`);
+        toast(`✅ Finished: ${ok} done, ${fail} failed`);
       }
     } catch (e) {
       polling = false;

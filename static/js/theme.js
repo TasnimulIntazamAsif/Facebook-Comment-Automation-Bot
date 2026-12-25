@@ -17,7 +17,7 @@ function setTheme(theme) {
     el.textContent = theme === 'dark' ? '☀️' : '🌙';
   });
   document.querySelectorAll('[data-theme-toggle]').forEach(function (el) {
-    el.title = theme === 'dark' ? 'লাইট মোড' : 'ডার্ক মোড';
+    el.title = theme === 'dark' ? 'Light mode' : 'Dark mode';
   });
 }
 
@@ -29,6 +29,6 @@ function toggleTheme() {
 function themeButtonHtml(extraClass) {
   var dark = isDark();
   return '<button type="button" class="btn btn-ghost btn-icon ' + (extraClass || '') + '" data-theme-toggle ' +
-    'onclick="toggleTheme()" title="' + (dark ? 'লাইট মোড' : 'ডার্ক মোড') + '" aria-label="Toggle theme">' +
+    'onclick="toggleTheme()" title="' + (dark ? 'Light mode' : 'Dark mode') + '" aria-label="Toggle theme">' +
     '<span data-theme-icon>' + (dark ? '☀️' : '🌙') + '</span></button>';
 }

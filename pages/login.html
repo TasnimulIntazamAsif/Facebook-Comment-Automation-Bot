@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>লগইন · FB Automation</title>
+<title>Log in · FB Automation</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tailwind.css">
 <script src="/static/js/theme.js"></script>
 </head>
@@ -20,34 +20,34 @@
     </div>
 
     <div class="card p-7 sm:p-8">
-      <h1 class="text-center text-2xl font-bold text-slate-900 dark:text-white">লগইন করুন</h1>
-      <p class="mt-1 mb-6 text-center text-sm muted">আপনার অ্যাকাউন্টে প্রবেশ করুন</p>
+      <h1 class="text-center text-2xl font-bold text-slate-900 dark:text-white">Log in</h1>
+      <p class="mt-1 mb-6 text-center text-sm muted">Welcome back! Sign in to your account</p>
 
       <div class="alert" id="alert"></div>
 
       <div id="googleBlock" class="hidden">
         <div class="flex min-h-11 justify-center" id="googleBtn"></div>
-        <div class="divider">অথবা ইমেইল দিয়ে</div>
+        <div class="divider">or continue with email</div>
       </div>
 
       <form id="form" class="space-y-4" autocomplete="on">
         <div>
-          <label class="label" for="email">ইমেইল</label>
+          <label class="label" for="email">Email</label>
           <input class="input" type="email" id="email" required autocomplete="email" autofocus placeholder="you@example.com">
         </div>
         <div>
           <div class="flex items-center justify-between">
-            <label class="label" for="password">পাসওয়ার্ড</label>
-            <a href="/forgot-password" class="mb-1.5 text-xs font-medium">পাসওয়ার্ড ভুলে গেছেন?</a>
+            <label class="label" for="password">Password</label>
+            <a href="/forgot-password" class="mb-1.5 text-xs font-medium">Forgot password?</a>
           </div>
           <input class="input" type="password" id="password" required autocomplete="current-password" placeholder="••••••••">
         </div>
-        <button class="btn btn-primary w-full" id="submitBtn" type="submit">লগইন</button>
+        <button class="btn btn-primary w-full" id="submitBtn" type="submit">Log in</button>
       </form>
     </div>
 
     <p class="mt-6 text-center text-sm muted">
-      অ্যাকাউন্ট নেই? <a href="/signup" class="font-semibold">সাইন আপ করুন</a>
+      Don't have an account? <a href="/signup" class="font-semibold">Sign up</a>
     </p>
   </div>
 </main>

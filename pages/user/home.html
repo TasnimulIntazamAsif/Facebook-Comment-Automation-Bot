@@ -1,26 +1,26 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>হোম · FB Automation</title>
+<title>Home · FB Automation</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tailwind.css">
 <script src="/static/js/theme.js"></script>
 </head>
 <body>
 <main class="mx-auto max-w-6xl px-4 py-8">
-  <h1 class="page-title" id="hello">স্বাগতম</h1>
-  <p class="page-sub mb-6">আপনার ক্যাম্পেইন এখানে দেখা যাবে</p>
+  <h1 class="page-title" id="hello">Welcome</h1>
+  <p class="page-sub mb-6">Your campaigns will appear here</p>
 
   <section class="card px-6 py-14 text-center">
     <div class="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-brand-50 text-3xl dark:bg-brand-500/10">🚧</div>
-    <h2 class="text-lg font-semibold text-slate-900 dark:text-white">ক্যাম্পেইন শীঘ্রই আসছে</h2>
+    <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Campaigns are coming soon</h2>
     <p class="mx-auto mt-2 max-w-lg text-sm leading-relaxed muted">
-      এখান থেকে আপনি পোস্ট URL আর নমুনা কমেন্ট দিয়ে রিকোয়েস্ট পাঠাতে পারবেন।
-      অ্যাডমিন প্ল্যান বানিয়ে পাঠালে আপনি অ্যাপ্রুভ করবেন, তারপর সেটা চালানো হবে।
+      From here you'll be able to send a request with a post URL and sample comments.
+      The admin prepares a plan, you approve it, and then it runs.
     </p>
   </section>
 </main>
@@ -30,7 +30,7 @@
 (async () => {
   try {
     const me = await initPage();
-    $('hello').textContent = `স্বাগতম, ${me.name}`;
+    $('hello').textContent = `Welcome, ${me.name}`;
   } catch (e) { toast(e.message); }
 })();
 </script>
