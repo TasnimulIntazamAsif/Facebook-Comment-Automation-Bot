@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Facebook Comment Automation</title>
+<title>Facebook Automation</title>
 <style>
   :root {
     --bg: #0f1220;
@@ -148,17 +148,78 @@
   @keyframes sp { to { transform: rotate(360deg); } }
   .del-btn { background: none; border: none; color: var(--red); cursor: pointer; font-size: 1rem; padding: 4px 8px; }
   .del-btn:hover { color: #fca5a5; }
+  .actions-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .action-tile {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px; transition: border-color .15s, opacity .15s;
+  }
+  .action-tile.on { border-color: var(--accent); }
+  .action-tile:not(.on) .tile-body { opacity: .45; }
+  .action-tile .tile-head {
+    display: flex; align-items: center; gap: 10px; cursor: pointer;
+    font-weight: 700; font-size: 1rem; margin-bottom: 10px;
+  }
+  .action-tile .tile-head input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .tile-body label { margin-top: 6px; }
+  .hint { color: var(--muted); font-size: .78rem; margin-top: 6px; line-height: 1.4; }
+  .seg { display: inline-flex; background: var(--card2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg label {
+    margin: 0; padding: 8px 14px; cursor: pointer; font-size: .85rem; color: var(--muted);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .seg input { display: none; }
+  .seg label:has(input:checked) { background: var(--accent); color: #fff; }
+  .timer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 14px; }
+  .timer-grid h3 { font-size: .85rem; margin-bottom: 8px; }
+  input[type=datetime-local] {
+    background: var(--card2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 9px 12px; font-family: inherit; color-scheme: dark;
+  }
+  .col-dim { opacity: .35; }
+  .badge-skipped { background: rgba(139,145,181,.1); color: var(--muted); }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1><span class="logo">📱</span> Facebook Comment Automation</h1>
-  <div class="sub">ডিভাইস-wise কমেন্ট পোস্টিং কন্ট্রোল প্যানেল</div>
+  <h1><span class="logo">📱</span> Facebook Automation</h1>
+  <div class="sub">ডিভাইস-wise লাইক, কমেন্ট ও শেয়ার কন্ট্রোল প্যানেল</div>
 
   <!-- Post URL -->
   <div class="card">
     <h2>🔗 পোস্ট URL</h2>
     <input type="text" id="postUrl" placeholder="https://www.facebook.com/share/p/...">
+  </div>
+
+  <!-- Actions -->
+  <div class="card">
+    <h2>✅ কী কী করবে</h2>
+    <div class="actions-grid">
+      <div class="action-tile" id="tile-like">
+        <label class="tile-head"><input type="checkbox" id="actLike" onchange="syncActions()"> 👍 লাইক</label>
+        <div class="tile-body">
+          <label>শুরুর আগে অপেক্ষা (sec)</label>
+          <input type="number" id="delayLike" value="0" min="0">
+        </div>
+      </div>
+      <div class="action-tile" id="tile-comment">
+        <label class="tile-head"><input type="checkbox" id="actComment" checked onchange="syncActions()"> 💬 কমেন্ট</label>
+        <div class="tile-body">
+          <label>আগের কাজের পর অপেক্ষা (sec)</label>
+          <input type="number" id="delayComment" value="5" min="0">
+          <div class="hint">কমেন্ট টেক্সট নিচের ডিভাইস টেবিলে প্রতিটা ডিভাইসের জন্য লিখুন</div>
+        </div>
+      </div>
+      <div class="action-tile" id="tile-share">
+        <label class="tile-head"><input type="checkbox" id="actShare" onchange="syncActions()"> ↗️ শেয়ার (নিজের প্রোফাইলে)</label>
+        <div class="tile-body">
+          <label>আগের কাজের পর অপেক্ষা (sec)</label>
+          <input type="number" id="delayShare" value="5" min="0">
+          <label>শেয়ারের সাথে লেখা (optional, বাংলা বা English)</label>
+          <input type="text" id="shareText" placeholder="যেমন: Check this out!">
+        </div>
+      </div>
+    </div>
+    <div class="hint">প্রতিটা ডিভাইসে ক্রম: লাইক → কমেন্ট → শেয়ার। যেগুলো সিলেক্ট করবেন শুধু সেগুলোই হবে — একটা, দুইটা বা তিনটাই একসাথে।</div>
   </div>
 
   <!-- Device config -->
@@ -168,6 +229,7 @@
         <button class="btn btn-ghost btn-sm" id="selToggleBtn" onclick="toggleSelectAll()">☑ সব সিলেক্ট</button>
         <button class="btn btn-ghost btn-sm" onclick="refreshAdb()">↻ ADB Refresh</button>
         <button class="btn btn-ghost btn-sm" onclick="checkFbLogin()">🔐 FB Login Check</button>
+        <button class="btn btn-ghost btn-sm" id="kbBtn" onclick="checkKeyboard()">⌨️ বাংলা কীবোর্ড</button>
         <button class="btn btn-ghost btn-sm" onclick="addMissingOnline()">+ Online গুলো যোগ করো</button>
         <button class="btn btn-ghost btn-sm" onclick="addDeviceRow()">+ ডিভাইস</button>
         <button class="btn btn-primary btn-sm" onclick="saveDevices()">💾 Save Config</button>
@@ -182,7 +244,7 @@
             <th>Device IP (serial)</th>
             <th style="width:110px;">Name</th>
             <th style="width:90px;">ADB</th>
-            <th style="min-width:240px;">Comment Text</th>
+            <th style="min-width:240px;" class="comment-col">Comment Text</th>
             <th style="width:40px;"></th>
           </tr>
         </thead>
@@ -192,20 +254,48 @@
     <div class="empty" id="deviceEmpty" style="display:none;">কোনো ডিভাইস নেই — "+ ডিভাইস" চেপে add করুন বা "Online গুলো যোগ করো" চাপুন</div>
   </div>
 
-  <!-- Run settings -->
+  <!-- Timer / run settings -->
   <div class="card">
-    <h2>⚙️ রান সেটিংস</h2>
+    <h2>⏱️ টাইমার ও রান সেটিংস</h2>
+    <div class="timer-grid">
+      <div>
+        <h3>কখন শুরু হবে</h3>
+        <div class="seg">
+          <label><input type="radio" name="startMode" value="now" checked onchange="syncTimer()"> এখনই</label>
+          <label><input type="radio" name="startMode" value="at" onchange="syncTimer()"> নির্দিষ্ট সময়ে</label>
+        </div>
+        <div id="startAtWrap" style="display:none; margin-top:10px;">
+          <input type="datetime-local" id="startAt">
+        </div>
+      </div>
+      <div>
+        <h3>এক ডিভাইস থেকে পরের ডিভাইসে বিরতি</h3>
+        <div class="seg">
+          <label><input type="radio" name="gapMode" value="delay" checked onchange="syncTimer()"> র‍্যান্ডম বিরতি</label>
+          <label><input type="radio" name="gapMode" value="spread" onchange="syncTimer()"> মোট ডিউরেশন</label>
+        </div>
+        <div id="gapDelayWrap" class="row" style="margin-top:10px;">
+          <div style="width:130px;">
+            <label>Min (sec)</label>
+            <input type="number" id="delayMin" value="30" min="0">
+          </div>
+          <div style="width:130px;">
+            <label>Max (sec)</label>
+            <input type="number" id="delayMax" value="60" min="0">
+          </div>
+        </div>
+        <div id="gapSpreadWrap" style="display:none; margin-top:10px;">
+          <div style="width:200px;">
+            <label>সব ডিভাইস শেষ করবে (মিনিটে)</label>
+            <input type="number" id="spreadMin" value="30" min="1">
+          </div>
+          <div class="hint" id="spreadHint"></div>
+        </div>
+      </div>
+    </div>
     <div class="row">
-      <div style="width:150px;">
-        <label>Delay min (sec)</label>
-        <input type="number" id="delayMin" value="30" min="0">
-      </div>
-      <div style="width:150px;">
-        <label>Delay max (sec)</label>
-        <input type="number" id="delayMax" value="60" min="0">
-      </div>
-      <div class="grow"></div>
-      <button class="btn btn-primary" id="startBtn" onclick="startPosting()">🚀 পোস্ট করা শুরু করুন</button>
+      <div class="grow hint" id="planHint"></div>
+      <button class="btn btn-primary" id="startBtn" onclick="startPosting()">🚀 শুরু করুন</button>
       <button class="btn btn-danger" id="stopBtn" onclick="stopAutomation()" disabled>⏹ Stop</button>
     </div>
     <div class="stat" id="statPanel" style="display:none;">
@@ -223,7 +313,7 @@
     <div style="overflow-x:auto;">
       <table class="device-table res-table">
         <thead>
-          <tr><th>Device</th><th>Status</th><th>Comment</th><th>Error</th></tr>
+          <tr><th>Device</th><th>👍 Like</th><th>💬 Comment</th><th>↗️ Share</th><th>Error</th></tr>
         </thead>
         <tbody id="resultRows"></tbody>
       </table>
@@ -273,18 +363,22 @@ function renderDevices() {
                   : fb === 'unknown' ? '<span class="status-offline">FB ?</span>'
                   : fb === 'error' ? '<span class="status-offline" style="color:var(--red)">error</span>'
                   : '';
+    const kbBadge = d.kb === true ? '<span class="status-online">বাংলা ✓</span>'
+                  : d.kb === false ? '<span class="status-offline" style="color:var(--amber)">বাংলা ✗</span>'
+                  : '';
     tr.innerHTML = `
       <td><input type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateHeadCheck()"></td>
       <td>${i + 1}</td>
       <td><input type="text" value="${escapeHtml(d.serial)}" onchange="devices[${i}].serial=this.value"></td>
       <td><input type="text" value="${escapeHtml(d.name)}" placeholder="(optional)" onchange="devices[${i}].name=this.value"></td>
-      <td><span class="dot ${online ? 'on' : 'off'}"></span><span class="${online ? 'status-online' : 'status-offline'}">${online ? 'online' : 'offline'}</span>${fbBadge ? '<br>' + fbBadge : ''}</td>
-      <td><textarea rows="2" placeholder="এই ডিভাইসের কমেন্ট লিখুন..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
+      <td><span class="dot ${online ? 'on' : 'off'}"></span><span class="${online ? 'status-online' : 'status-offline'}">${online ? 'online' : 'offline'}</span>${fbBadge ? '<br>' + fbBadge : ''}${kbBadge ? '<br>' + kbBadge : ''}</td>
+      <td class="comment-col"><textarea rows="2" placeholder="এই ডিভাইসের কমেন্ট লিখুন (বাংলা বা English)..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
       <td><button class="del-btn" title="ডিভাইস মুছুন" onclick="devices.splice(${i},1);renderDevices()">✕</button></td>`;
     tb.appendChild(tr);
   });
   $('deviceEmpty').style.display = devices.length ? 'none' : 'block';
   updateHeadCheck();
+  syncActions();
 }
 
 function updateHeadCheck() {
@@ -292,6 +386,7 @@ function updateHeadCheck() {
   if (!devices.length) { head.checked = false; }
   else { head.checked = devices.every(d => d.selected); }
   $('selToggleBtn').textContent = devices.every(d => d.selected) ? '☐ সিলেক্ট বাদ' : '☑ সব সিলেক্ট';
+  updatePlanHint();
 }
 
 function toggleSelectAll() {
@@ -339,6 +434,45 @@ async function checkFbLogin() {
   } catch (e) { toast('FB login check error: ' + e.message); }
 }
 
+const isAscii = t => /^[\x00-\x7F]*$/.test(t);
+
+async function checkKeyboard() {
+  const btn = $('kbBtn');
+  btn.disabled = true;
+  try {
+    const res = await api('/adb/keyboard');
+    for (const r of (res.devices || [])) {
+      const d = devices.find(x => (x.serial || '').trim() === r.serial);
+      if (d) d.kb = r.installed;
+    }
+    renderDevices();
+    const missing = devices.filter(d => d.selected && d.kb === false).map(d => d.serial.trim());
+    if (!missing.length) return toast('⌨️ সিলেক্ট করা সব ডিভাইসে বাংলা কীবোর্ড আছে');
+    if (!confirm(`${missing.length}টা সিলেক্টেড ডিভাইসে বাংলা কীবোর্ড (ADBKeyBoard) নেই।\n\n` +
+                 `এখনই ইনস্টল করবেন? ফোনের কীবোর্ড পাল্টাবে না — শুধু টাইপ করার সময় এটা ব্যবহার হবে।\n\n` +
+                 missing.join('\n'))) return;
+    toast(`⌨️ ${missing.length}টা ডিভাইসে ইনস্টল হচ্ছে...`);
+    const inst = await api('/adb/keyboard/install', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({devices: missing})
+    });
+    let ok = 0;
+    const failed = [];
+    for (const r of (inst.devices || [])) {
+      const d = devices.find(x => (x.serial || '').trim() === r.serial);
+      if (d) d.kb = r.installed;
+      if (r.installed) ok++; else failed.push(`${r.serial}: ${r.error || 'failed'}`);
+    }
+    renderDevices();
+    toast(failed.length ? `⌨️ ইনস্টল: ${ok} সফল, ${failed.length} ফেল — ${failed.join(' | ')}` : `⌨️ ${ok}টা ডিভাইসে ইনস্টল হয়েছে`);
+  } catch (e) {
+    toast('Keyboard error: ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function addMissingOnline() {
   try {
     const res = await api('/adb/devices');
@@ -366,90 +500,159 @@ async function saveDevices() {
   } catch (e) { toast('Save error: ' + e.message); }
 }
 
+const ACTIONS = ['like', 'comment', 'share'];
+const STATUS_TEXT = {success: 'সফল', failed: 'ফেল', processing: 'চলছে…', pending: 'অপেক্ষায়', skipped: 'বাদ'};
+let countdownTimer = null;
+
+function selectedActions() {
+  return ACTIONS.filter(a => $('act' + a[0].toUpperCase() + a.slice(1)).checked);
+}
+
+function syncActions() {
+  const acts = selectedActions();
+  for (const a of ACTIONS) $('tile-' + a).classList.toggle('on', acts.includes(a));
+  document.querySelectorAll('.comment-col').forEach(el => el.classList.toggle('col-dim', !acts.includes('comment')));
+  updatePlanHint();
+}
+
+function syncTimer() {
+  const at = document.querySelector('input[name=startMode]:checked').value === 'at';
+  $('startAtWrap').style.display = at ? 'block' : 'none';
+  if (at && !$('startAt').value) {
+    const d = new Date(Date.now() + 10 * 60000);
+    d.setSeconds(0, 0);
+    $('startAt').value = toLocalInput(d);
+  }
+  const spread = document.querySelector('input[name=gapMode]:checked').value === 'spread';
+  $('gapDelayWrap').style.display = spread ? 'none' : 'flex';
+  $('gapSpreadWrap').style.display = spread ? 'block' : 'none';
+  updatePlanHint();
+}
+
+function toLocalInput(d) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function updatePlanHint() {
+  const n = devices.filter(d => d.selected).length;
+  const acts = selectedActions();
+  const names = {like: 'লাইক', comment: 'কমেন্ট', share: 'শেয়ার'};
+  const spread = document.querySelector('input[name=gapMode]:checked')?.value === 'spread';
+  const mins = parseFloat($('spreadMin')?.value);
+  if (spread && n && mins > 0) {
+    $('spreadHint').textContent = `প্রতি ~${Math.round(mins * 60 / n)} সেকেন্ড পর পর একটা করে ডিভাইস শুরু হবে`;
+  }
+  $('planHint').textContent = acts.length
+    ? `${n}টা ডিভাইসে: ${acts.map(a => names[a]).join(' → ')}`
+    : '⚠️ অন্তত একটা কাজ সিলেক্ট করুন';
+}
+
 async function startPosting() {
   const url = $('postUrl').value.trim();
-  const comments = {};
-  for (const d of devices) {
-    if (!d.selected) continue;
-    const ip = (d.serial || '').trim();
-    const txt = (d.comment || '').trim();
-    if (ip && txt) comments[ip] = txt;
-  }
+  const actions = selectedActions();
   if (!url) return toast('⚠️ পোস্ট URL দিন');
-  const keys = Object.keys(comments);
-  if (!keys.length) return toast('⚠️ সিলেক্ট করা কোনো ডিভাইসে কমেন্ট লেখা নেই');
-  const selectedWithComment = devices.filter(d => d.selected && (d.comment || '').trim()).length;
-  if (keys.length < selectedWithComment) toast(`⚠️ ${selectedWithComment - keys.length}টা সিলেক্টেড ডিভাইসে IP বা কমেন্ট খালি`);
+  if (!actions.length) return toast('⚠️ লাইক, কমেন্ট বা শেয়ার — অন্তত একটা সিলেক্ট করুন');
 
-  const dMin = parseInt($('delayMin').value, 10);
-  const dMax = parseInt($('delayMax').value, 10);
+  const chosen = devices.filter(d => d.selected && (d.serial || '').trim());
+  if (!chosen.length) return toast('⚠️ কোনো ডিভাইস সিলেক্ট করা নেই');
+  if (actions.includes('comment')) {
+    const empty = chosen.filter(d => !(d.comment || '').trim());
+    if (empty.length) return toast(`⚠️ ${empty.length}টা সিলেক্টেড ডিভাইসে কমেন্ট খালি — লিখুন বা সিলেক্ট বাদ দিন`);
+  }
+
+  const shareBangla = actions.includes('share') && !isAscii($('shareText').value.trim());
+  const noKb = chosen.filter(d => d.kb === false &&
+    ((actions.includes('comment') && !isAscii((d.comment || '').trim())) || shareBangla));
+  if (noKb.length) return toast(`⚠️ ${noKb.length}টা ডিভাইসে বাংলা কীবোর্ড নেই — "⌨️ বাংলা কীবোর্ড" চেপে ইনস্টল করুন`);
+
+  const num = id => { const v = parseFloat($(id).value); return isNaN(v) ? null : v; };
+  const body = {
+    post_url: url,
+    actions,
+    devices: chosen.map(d => ({device_ip: d.serial.trim(), comment_text: (d.comment || '').trim() || null})),
+    share_text: $('shareText').value.trim() || null,
+    action_delays: {like: num('delayLike') || 0, comment: num('delayComment') || 0, share: num('delayShare') || 0},
+  };
+  if (document.querySelector('input[name=gapMode]:checked').value === 'spread') {
+    body.spread_minutes = num('spreadMin');
+  } else {
+    body.device_delay_min = num('delayMin');
+    body.device_delay_max = num('delayMax');
+  }
+  if (document.querySelector('input[name=startMode]:checked').value === 'at') {
+    const v = $('startAt').value;
+    if (!v) return toast('⚠️ শুরুর সময় দিন');
+    if (new Date(v) <= new Date()) return toast('⚠️ শুরুর সময় ভবিষ্যতের হতে হবে');
+    body.start_at = v + ':00';
+  }
 
   try {
-    const res = await api('/comments/batch', {
+    const res = await api('/actions/batch', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        comments,
-        post_url: url,
-        comment_delay_min: isNaN(dMin) ? null : dMin,
-        comment_delay_max: isNaN(dMax) ? null : dMax
-      })
+      body: JSON.stringify(body)
     });
-    toast('🚀 ' + (res.message || 'Started') + ` — ${keys.length}টা ডিভাইস`);
-    $('startBtn').disabled = true;
-    $('stopBtn').disabled = false;
-    $('statPanel').style.display = 'flex';
-    $('progWrap').style.display = 'block';
-    pollStatus(keys);
+    toast(res.status === 'scheduled'
+      ? `⏰ শিডিউল হয়েছে — ${new Date(res.start_at).toLocaleString()} এ শুরু হবে`
+      : `🚀 শুরু হয়েছে — ${res.total_devices}টা ডিভাইস, ${res.total_actions}টা কাজ`);
+    showRunning();
+    pollStatus(res.run_id);
   } catch (e) {
     toast('❌ ' + e.message);
   }
 }
 
+function showRunning() {
+  $('startBtn').disabled = true;
+  $('stopBtn').disabled = false;
+  $('statPanel').style.display = 'flex';
+  $('progWrap').style.display = 'block';
+}
+
 async function stopAutomation() {
   try {
     await api('/automation/stop', {method: 'POST'});
-    toast('⏹ Stop signal পাঠানো হয়েছে — চলমান ডিভাইস শেষ হলে থামবে');
+    toast('⏹ Stop signal পাঠানো হয়েছে — চলমান কাজ শেষ হলে থামবে');
   } catch (e) { toast(e.message); }
 }
 
-async function pollStatus(selectedKeys) {
+function setCountdown(target) {
+  clearInterval(countdownTimer);
+  if (!target) return;
+  const t = new Date(target).getTime();
+  const draw = () => {
+    const s = Math.max(0, Math.round((t - Date.now()) / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+    $('runState').textContent = `⏰ শুরু হবে ${h ? h + 'ঘ ' : ''}${m}মি ${sec}সে পর`;
+  };
+  draw();
+  countdownTimer = setInterval(draw, 1000);
+}
+
+async function pollStatus(runId) {
   if (polling) return;
   polling = true;
   const tick = async () => {
     try {
-      const [st, devList, cmts] = await Promise.all([
+      const [st, rows] = await Promise.all([
         api('/automation/status'),
-        api('/devices'),
-        api('/comments?limit=500')
+        api('/actions' + (runId ? '?run_id=' + runId : ''))
       ]);
-      const byId = {};
-      devList.forEach(d => byId[d.id] = d.device_ip);
+      const ok = rows.filter(r => r.status === 'success').length;
+      const fail = rows.filter(r => r.status === 'failed').length;
+      const done = rows.filter(r => ['success', 'failed', 'skipped'].includes(r.status)).length;
 
-      // newest per device
-      const latest = {};
-      cmts.forEach(c => {
-        const ip = byId[c.device_id];
-        if (ip && !latest[ip]) latest[ip] = c;
-      });
-
-      let ok = 0, fail = 0, proc = 0;
-      for (const ip of selectedKeys) {
-        const c = latest[ip];
-        if (!c) continue;
-        if (c.status === 'success') ok++;
-        else if (c.status === 'failed') fail++;
-        else if (c.status === 'processing') proc++;
+      if (st.state === 'scheduled') setCountdown(st.scheduled_start);
+      else {
+        setCountdown(null);
+        $('runState').textContent = {running: 'চলছে…', stopping: 'থামছে…', idle: 'সম্পন্ন'}[st.state] || st.state;
       }
-
-      $('runState').textContent = st.is_running ? 'running…' : 'সম্পন্ন';
       $('statOk').textContent = ok;
       $('statFail').textContent = fail;
-      $('statLeft').textContent = selectedKeys.length - ok - fail;
-      const pct = selectedKeys.length ? Math.round(((ok + fail) / selectedKeys.length) * 100) : 0;
-      $('progBar').style.width = pct + '%';
-
-      renderResults(latest, selectedKeys);
+      $('statLeft').textContent = rows.length - done;
+      $('progBar').style.width = (rows.length ? Math.round(done / rows.length * 100) : 0) + '%';
+      renderResults(rows);
 
       if (st.is_running) {
         setTimeout(tick, 3000);
@@ -457,7 +660,7 @@ async function pollStatus(selectedKeys) {
         $('startBtn').disabled = false;
         $('stopBtn').disabled = true;
         polling = false;
-        if (selectedKeys.length === ok + fail) toast(`✅ শেষ — সফল ${ok}, ফেল ${fail}`);
+        toast(`✅ শেষ — সফল ${ok}, ফেল ${fail}`);
       }
     } catch (e) {
       polling = false;
@@ -467,56 +670,83 @@ async function pollStatus(selectedKeys) {
   tick();
 }
 
-function renderResults(latest, selectedKeys) {
+function badge(r) {
+  if (!r) return '<span style="color:var(--muted)">—</span>';
+  const cls = {success: 'badge-success', failed: 'badge-failed', processing: 'badge-processing', skipped: 'badge-skipped'}[r.status] || 'badge-pending';
+  const note = r.error_message ? ` title="${escapeHtml(r.error_message)}"` : '';
+  return `<span class="badge ${cls}"${note}>${STATUS_TEXT[r.status] || escapeHtml(r.status)}</span>`;
+}
+
+function renderResults(rows) {
   const tb = $('resultRows');
-  const empty = $('resultEmpty');
-  const keys = selectedKeys && selectedKeys.length ? selectedKeys : Object.keys(latest);
+  const byDevice = {};
+  for (const r of rows) (byDevice[r.device_ip] ||= {})[r.action_type] = r;
+  const ips = Object.keys(byDevice);
   tb.innerHTML = '';
-  if (!keys.length) { empty.style.display = 'block'; return; }
-  empty.style.display = 'none';
-  for (const ip of keys) {
-    const c = latest[ip];
+  $('resultEmpty').style.display = ips.length ? 'none' : 'block';
+  for (const ip of ips) {
+    const a = byDevice[ip];
+    const errors = ACTIONS.filter(k => a[k] && a[k].status === 'failed' && a[k].error_message)
+      .map(k => `${k}: ${a[k].error_message}`).join(' | ');
+    const commentTitle = a.comment && a.comment.text ? ` title="${escapeHtml(a.comment.text)}"` : '';
     const tr = document.createElement('tr');
-    if (!c) {
-      tr.innerHTML = `<td class="ip">${escapeHtml(ip)}</td><td><span class="badge badge-pending">pending</span></td><td>—</td><td></td>`;
-    } else {
-      const badge = c.status === 'success' ? 'badge-success'
-                  : c.status === 'failed' ? 'badge-failed'
-                  : c.status === 'processing' ? 'badge-processing' : 'badge-pending';
-      tr.innerHTML = `
-        <td class="ip">${escapeHtml(ip)}</td>
-        <td><span class="badge ${badge}">${escapeHtml(c.status)}</span></td>
-        <td>${escapeHtml((c.comment_text || '').slice(0, 60))}${(c.comment_text || '').length > 60 ? '…' : ''}</td>
-        <td style="color:var(--red)">${escapeHtml(c.error_message || '')}</td>`;
-    }
+    tr.innerHTML = `
+      <td class="ip">${escapeHtml(ip)}</td>
+      <td>${badge(a.like)}</td>
+      <td${commentTitle}>${badge(a.comment)}</td>
+      <td>${badge(a.share)}</td>
+      <td style="color:var(--red)">${escapeHtml(errors)}</td>`;
     tb.appendChild(tr);
   }
 }
 
+['delayMin', 'delayMax', 'spreadMin'].forEach(id => $(id).addEventListener('input', updatePlanHint));
+
+// Remember action / timer choices across page reloads
+const SAVED_IDS = ['actLike', 'actComment', 'actShare', 'delayLike', 'delayComment', 'delayShare',
+                   'shareText', 'delayMin', 'delayMax', 'spreadMin', 'startAt'];
+const SAVED_RADIOS = ['startMode', 'gapMode'];
+
+function saveSettings() {
+  const data = {};
+  for (const id of SAVED_IDS) data[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
+  for (const name of SAVED_RADIOS) data[name] = document.querySelector(`input[name=${name}]:checked`).value;
+  try { localStorage.setItem('fbAutomationSettings', JSON.stringify(data)); } catch (e) {}
+}
+
+function restoreSettings() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem('fbAutomationSettings')); } catch (e) {}
+  if (!data) return;
+  for (const id of SAVED_IDS) {
+    if (!(id in data)) continue;
+    if ($(id).type === 'checkbox') $(id).checked = !!data[id];
+    else $(id).value = data[id];
+  }
+  for (const name of SAVED_RADIOS) {
+    const el = document.querySelector(`input[name=${name}][value="${data[name]}"]`);
+    if (el) el.checked = true;
+  }
+}
+
+SAVED_IDS.forEach(id => $(id).addEventListener('change', saveSettings));
+SAVED_RADIOS.forEach(name => document.querySelectorAll(`input[name=${name}]`)
+  .forEach(el => el.addEventListener('change', saveSettings)));
+restoreSettings();
+
 // init
 (async function init() {
+  syncTimer();
   try {
     const cfg = await api('/config');
     $('postUrl').value = cfg.default_post_url || '';
     devices = (cfg.devices || []).map(s => ({serial: s, name: '', comment: ''}));
     await refreshAdb();
-    // show latest run state if any
-    const [st, devList, cmts] = await Promise.all([
-      api('/automation/status'),
-      api('/devices'),
-      api('/comments?limit=500')
-    ]);
-    const byId = {};
-    devList.forEach(d => byId[d.id] = d.device_ip);
-    const latest = {};
-    cmts.forEach(c => { const ip = byId[c.device_id]; if (ip && !latest[ip]) latest[ip] = c; });
-    renderResults(latest, null);
+    const [st, rows] = await Promise.all([api('/automation/status'), api('/actions')]);
+    renderResults(rows);
     if (st.is_running) {
-      $('startBtn').disabled = true;
-      $('stopBtn').disabled = false;
-      $('statPanel').style.display = 'flex';
-      $('progWrap').style.display = 'block';
-      pollStatus(devices.map(d => d.serial));
+      showRunning();
+      pollStatus(st.current_run_id);
     }
   } catch (e) {
     toast('Init error: ' + e.message);

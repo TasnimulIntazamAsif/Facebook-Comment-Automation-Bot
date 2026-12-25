@@ -8,13 +8,28 @@ from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from database import get_session
-from models import Device, Comment, CommentLog, AutomationRun
+from models import Device, Comment, CommentLog, AutomationRun, PostAction
 import os
+import base64
+from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+ACTION_ORDER = ["like", "comment", "share"]
+# ADBKeyBoard (github.com/senzhk/ADBKeyBoard) types Unicode text (Bangla, emoji)
+# that 'adb shell input text' cannot. It is only switched on while typing.
+ADB_KEYBOARD_PACKAGE = "com.android.adbkeyboard"
+ADB_KEYBOARD_IME = "com.android.adbkeyboard/.AdbIME"
+ADB_KEYBOARD_APK = Path(__file__).resolve().parent / "tools" / "ADBKeyboard.apk"
+SHELL_SPECIAL_CHARS = "\\\"'`$&|;<>()*~"
+
+COMMENT_BOX_TEXTS = [
+    "Write a comment", "Write a public comment", "Add a comment",
+    "Comment as", "Leave a comment"
+]
 
 
 class EnhancedFacebookCommentBot:
@@ -24,6 +39,8 @@ class EnhancedFacebookCommentBot:
         self.db = db_session or get_session()
         self.current_run_id = None
         self.is_running = False
+        self.stop_requested = False
+        self.scheduled_start: Optional[datetime] = None
         self.device_cache = {}
 
         # Configuration from environment
@@ -144,9 +161,67 @@ class EnhancedFacebookCommentBot:
         """ADB 'input text' only supports ASCII characters"""
         return all(ord(ch) < 128 for ch in text)
 
+    def keyboard_installed(self, device: str) -> bool:
+        """Is ADBKeyBoard (needed for Bangla / emoji text) installed on the device"""
+        return self.app_installed(device, ADB_KEYBOARD_PACKAGE)
+
+    def install_keyboard(self, device: str) -> Tuple[bool, str]:
+        """Install ADBKeyBoard from tools/ADBKeyboard.apk"""
+        if not ADB_KEYBOARD_APK.exists():
+            return False, f"APK not found: {ADB_KEYBOARD_APK}"
+        try:
+            result = subprocess.run(
+                [self.adb_path, "-s", device, "install", "-r", str(ADB_KEYBOARD_APK)],
+                capture_output=True, timeout=180
+            )
+            out = (result.stdout + result.stderr).decode("utf-8", errors="ignore").strip()
+            ok = "Success" in out and self.keyboard_installed(device)
+            return ok, "" if ok else (out.splitlines()[-1] if out else "Install failed")
+        except Exception as e:
+            return False, str(e)
+
+    def type_text(self, device: str, text: str) -> Tuple[bool, str]:
+        """
+        Type text into the focused field. English goes through 'input text';
+        anything else (Bangla, emoji) through ADBKeyBoard, after which the
+        previous keyboard is restored.
+        """
+        has_keyboard = self.keyboard_installed(device)
+        if self.text_is_ascii(text):
+            # Shell-special characters get mangled by 'input text' - prefer the keyboard for those
+            if not has_keyboard or not any(c in text for c in SHELL_SPECIAL_CHARS):
+                self.run_adb_command(device, ["shell", "input", "text", text.replace(" ", "%s")])
+                return True, ""
+
+        if not has_keyboard:
+            return False, "Bangla keyboard (ADBKeyBoard) not installed on device"
+        previous, _, _ = self.run_adb_command(device, ["shell", "settings", "get", "secure", "default_input_method"])
+        previous = previous.strip()
+        try:
+            self.run_adb_command(device, ["shell", "ime", "enable", ADB_KEYBOARD_IME])
+            self.run_adb_command(device, ["shell", "ime", "set", ADB_KEYBOARD_IME])
+            time.sleep(1.5)
+            msg = base64.b64encode(text.encode("utf-8")).decode("ascii")
+            out, _, _ = self.run_adb_command(device, ["shell", "am", "broadcast", "-a", "ADB_INPUT_B64", "--es", "msg", msg])
+            time.sleep(1.5)
+            if "result=0" not in out and "Broadcast completed" not in out:
+                return False, "Could not send text to ADBKeyBoard"
+            return True, ""
+        finally:
+            if previous and previous != "null" and previous != ADB_KEYBOARD_IME:
+                self.run_adb_command(device, ["shell", "ime", "set", previous])
+
     def dismiss_interstitials(self, device: str, max_rounds: int = 4) -> None:
         """Dismiss FB blocking dialogs (e.g. 'Add mobile number' -> Skip, 'Not now', etc.)"""
         for _ in range(max_rounds):
+            # Android permission prompts (e.g. "Allow Facebook to send you notifications?")
+            if "permissioncontroller" in self.get_current_activity(device).lower():
+                deny = self.find_node(self.dump_nodes(device), ["Don", "Deny"])
+                if deny:
+                    logger.info(f"Declining permission prompt on {device}")
+                    self.tap(device, deny["center"])
+                    time.sleep(2)
+                    continue
             btn = self.find_text(device, ["Skip", "Not now", "Later", "Dismiss", "Got it"])
             if btn:
                 logger.info(f"Dismissing interstitial dialog on {device}")
@@ -256,14 +331,7 @@ class EnhancedFacebookCommentBot:
         try:
             logger.info(f"Navigating to post on {device}")
 
-            # Use intent flags for direct navigation
-            cmd = [
-                "shell", "am", "start",
-                "-a", "android.intent.action.VIEW",
-                "-f", "0x10000000", "-f", "0x00008000",
-                "-d", url
-            ]
-            self.run_adb_command(device, cmd)
+            self.send_link(device, url)
 
             time.sleep(self.page_load_timeout)
             return True
@@ -275,85 +343,10 @@ class EnhancedFacebookCommentBot:
         """Execute the complete comment posting process. Returns (success, error_message)."""
         try:
             logger.info(f"Posting comment on {device}")
-
-            # ADB 'input text' cannot type non-ASCII (Bangla etc.) characters
-            if not self.text_is_ascii(comment):
-                return False, "Comment contains non-ASCII characters (ADB input text only supports English)"
-
-            # Check Facebook app is installed
-            if not self.app_installed(device, self.facebook_package):
-                return False, "Facebook app not installed on device"
-
-            # Launch Facebook
-            if not self.launch_facebook(device):
-                return False, "Failed to launch Facebook"
-
-            # Dismiss blocking dialogs (add mobile number, etc.)
-            self.dismiss_interstitials(device)
-
-            # Check login state
-            if self.is_logged_out(device):
-                return False, "Facebook not logged in on device"
-
-            # Navigate to post
-            if not self.navigate_to_post(device, url):
-                return False, "Failed to navigate to post"
-
-            # Wait for the post to load and find the comment box
-            box = None
-            retried_link = False
-            for attempt in range(8):
-                # Login screen may appear after navigation too
-                if self.is_logged_out(device):
-                    return False, "Facebook not logged in on device"
-
-                # Interstitial dialogs may appear at any point
-                self.dismiss_interstitials(device)
-
-                box = self.find_text(device, [
-                    "Write a comment...", "Write a comment", "Write a public comment",
-                    "Add a comment...", "Add a comment", "Comment as", "Leave a comment"
-                ])
-                if box:
-                    break
-
-                # Deep link stuck on loading screen -> go back and retry the link once
-                act = self.get_current_activity(device)
-                if "deeplink" in act.lower() and not retried_link:
-                    logger.info(f"Deep link stuck on {device}, going back and retrying")
-                    self.run_adb_command(device, ["shell", "input", "keyevent", "4"])
-                    time.sleep(3)
-                    self.navigate_to_post(device, url)
-                    retried_link = True
-
-                logger.info(f"Comment box not visible yet on {device} (attempt {attempt + 1}/8)")
-                time.sleep(5)
-
-            if not box:
-                return False, "Post did not load (comment box not found)"
-
-            # Tap the comment box to focus it
-            self.run_adb_command(device, ["shell", "input", "tap", str(box[0]), str(box[1])])
-            time.sleep(1.5)
-
-            # Type the comment (spaces must be %s for adb input text)
-            spaced_comment = comment.replace(" ", "%s")
-            self.run_adb_command(device, ["shell", "input", "text", spaced_comment])
-            time.sleep(2)
-
-            # Submit with Enter key (posts the comment in FB comment box)
-            self.run_adb_command(device, ["shell", "input", "keyevent", "66"])
-            time.sleep(3)
-
-            # Fallback: click Send/Post if Enter didn't submit
-            send = self.find_text(device, ["Send", "Post", "Publish"])
-            if send:
-                self.run_adb_command(device, ["shell", "input", "tap", str(send[0]), str(send[1])])
-                time.sleep(2)
-
-            time.sleep(5)
-            return True, ""
-
+            ok, err = self.open_post(device, url)
+            if not ok:
+                return False, err
+            return self.comment_on_post(device, url, comment)
         except Exception as e:
             logger.error(f"Error posting comment on {device}: {e}")
             return False, str(e)
@@ -425,6 +418,9 @@ class EnhancedFacebookCommentBot:
 
         try:
             for device_ip, comment_text in comments.items():
+                if self.stop_requested:
+                    logger.info("Stop requested, ending batch early")
+                    break
                 try:
                     # Check if device exists, create if not
                     device = db.query(Device).filter(Device.device_ip == device_ip).first()
@@ -508,8 +504,375 @@ class EnhancedFacebookCommentBot:
         finally:
             db.close()
             self.is_running = False
+            self.stop_requested = False
 
         return results
+
+    # ==================== Like / Comment / Share ====================
+
+    def dump_nodes(self, device: str) -> List[Dict]:
+        """Dump UI and return nodes as dicts: text, desc, selected, center (x, y)"""
+        self.run_adb_command(device, ["shell", "uiautomator", "dump", "/data/local/tmp/uidump.xml"])
+        stdout, _, success = self.run_adb_command(device, ["shell", "cat", "/data/local/tmp/uidump.xml"])
+        if not success or not stdout:
+            return []
+        nodes = []
+        for raw in re.findall(r'<node [^>]*>', stdout):
+            attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', raw))
+            b = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', attrs.get("bounds", ""))
+            if not b:
+                continue
+            x1, y1, x2, y2 = map(int, b.groups())
+            nodes.append({
+                "text": attrs.get("text", ""),
+                "desc": attrs.get("content-desc", ""),
+                "selected": attrs.get("selected") == "true",
+                "center": ((x1 + x2) // 2, (y1 + y2) // 2),
+                "bounds": (x1, y1, x2, y2),
+            })
+        return nodes
+
+    @staticmethod
+    def find_node(nodes: List[Dict], prefixes: List[str], exact: bool = False) -> Optional[Dict]:
+        """First node whose text or content-desc equals / starts with one of prefixes (case-insensitive)"""
+        for prefix in prefixes:
+            p = prefix.lower()
+            for n in nodes:
+                for value in (n["text"].lower(), n["desc"].lower()):
+                    if value and (value == p if exact else value.startswith(p)):
+                        return n
+        return None
+
+    def tap(self, device: str, xy: Tuple[int, int]) -> None:
+        self.run_adb_command(device, ["shell", "input", "tap", str(xy[0]), str(xy[1])])
+
+    def wait(self, seconds: float) -> bool:
+        """Sleep in small steps so a stop request is honoured. Returns False if stopped."""
+        end = time.time() + max(0.0, seconds)
+        while time.time() < end:
+            if self.stop_requested:
+                return False
+            time.sleep(min(1.0, end - time.time()))
+        return not self.stop_requested
+
+    def hide_keyboard(self, device: str) -> None:
+        """Press Back only if the soft keyboard is showing (Back otherwise closes the post)"""
+        stdout, _, _ = self.run_adb_command(device, ["shell", "dumpsys", "input_method"])
+        if "mInputShown=true" in stdout:
+            self.run_adb_command(device, ["shell", "input", "keyevent", "4"])
+            time.sleep(1.5)
+
+    def open_post(self, device: str, url: str) -> Tuple[bool, str]:
+        """
+        Cold-open the post: force-stop FB and send the link straight to its URI
+        handler. (Launching the feed first makes FB swallow the link and stay on
+        the feed; a generic VIEW intent can pop an 'Open with' chooser.)
+        """
+        if not self.app_installed(device, self.facebook_package):
+            return False, "Facebook app not installed on device"
+        self.run_adb_command(device, ["shell", "input", "keyevent", "224"])  # KEYCODE_WAKEUP
+        self.run_adb_command(device, ["shell", "wm", "dismiss-keyguard"])
+
+        for attempt in range(3):
+            if self.stop_requested:
+                return False, "Stopped"
+            logger.info(f"Opening post on {device} (attempt {attempt + 1}/3)")
+            self.run_adb_command(device, ["shell", "am", "force-stop", self.facebook_package])
+            time.sleep(1.5)
+            self.send_link(device, url)
+
+            feed_seen = 0
+            for _ in range(6):
+                time.sleep(5)
+                if self.stop_requested:
+                    return False, "Stopped"
+                self.dismiss_interstitials(device)
+                nodes = self.dump_nodes(device)
+                if self.find_node(nodes, COMMENT_BOX_TEXTS + ["like button", "share button"]):
+                    return True, ""
+                joined = " ".join((n["text"] + " " + n["desc"]).lower() for n in nodes)
+                if any(h in joined for h in ["email or phone", "mobile number or email", "forgot password",
+                                             "create new account", "choose a saved password"]):
+                    return False, "Facebook not logged in on device"
+                if "what's on your mind" in joined:
+                    feed_seen += 1
+                    if feed_seen >= 2:
+                        logger.info(f"Link landed on the feed on {device}, retrying")
+                        break
+        return False, "Post did not load"
+
+    def send_link(self, device: str, url: str) -> None:
+        """Deliver a URL to Facebook's own link handler (no app chooser)"""
+        stdout, stderr, _ = self.run_adb_command(device, [
+            "shell", "am", "start", "-a", "android.intent.action.VIEW",
+            "-n", f"{self.facebook_package}/com.facebook.katana.IntentUriHandler", "-d", url
+        ])
+        if "Error" in stdout or "Error" in stderr:
+            # Handler missing on this FB version - fall back to a plain VIEW intent
+            self.run_adb_command(device, [
+                "shell", "am", "start", "-a", "android.intent.action.VIEW",
+                "-p", self.facebook_package, "-d", url
+            ])
+
+    def find_action_bar(self, device: str, url: str) -> Optional[List[Dict]]:
+        """Scroll the post until the Like/Share bar is visible; returns the UI nodes"""
+        for reopen in range(2):
+            for _ in range(8):
+                nodes = self.dump_nodes(device)
+                if self.find_node(nodes, ["like button", "share button"]):
+                    return nodes
+                xs = [n["bounds"][2] for n in nodes] or [1080]
+                ys = [n["bounds"][3] for n in nodes] or [2400]
+                w, h = max(xs), max(ys)
+                self.run_adb_command(device, [
+                    "shell", "input", "swipe",
+                    str(w // 2), str(int(h * 0.75)), str(w // 2), str(int(h * 0.25)), "500"
+                ])
+                time.sleep(2)
+            if reopen == 0:
+                # Possibly scrolled into comments or left the post - open it again
+                if not self.open_post(device, url)[0]:
+                    return None
+        return None
+
+    def like_post(self, device: str, url: str) -> Tuple[bool, str]:
+        nodes = self.find_action_bar(device, url)
+        if not nodes:
+            return False, "Like button not found"
+        # Prefer the Like button on the same row as the post's Share button (not a comment's Like)
+        share = self.find_node(nodes, ["share button"])
+        candidates = [n for n in nodes if share and abs(n["center"][1] - share["center"][1]) < 60] or nodes
+        like = self.find_node(candidates, ["like button", "liked button", "unlike"])
+        if not like:
+            return False, "Like button not found"
+        desc = like["desc"].lower()
+        if like["selected"] or "unlike" in desc or "liked" in desc or "selected" in desc:
+            logger.info(f"Post already liked on {device}")
+            return True, "Already liked"
+        # Single tap only - a second tap would unlike
+        self.tap(device, like["center"])
+        time.sleep(2.5)
+        return True, ""
+
+    def comment_on_post(self, device: str, url: str, comment: str) -> Tuple[bool, str]:
+        if not comment:
+            return False, "No comment text for this device"
+        if not self.text_is_ascii(comment) and not self.keyboard_installed(device):
+            return False, "Bangla keyboard (ADBKeyBoard) not installed on device"
+        nodes = self.dump_nodes(device)
+        box = self.find_node(nodes, COMMENT_BOX_TEXTS)
+        opened_sheet = False
+        if not box:
+            # Photo / gallery / video posts show no comment box until the Comment button is tapped
+            button = self.find_node(nodes, ["Comment"], exact=True) or self.find_node(nodes, ["Comment,"])
+            if not button:
+                nodes = self.find_action_bar(device, url) or []
+                button = self.find_node(nodes, ["Comment"], exact=True) or self.find_node(nodes, ["Comment,"])
+            if button:
+                self.tap(device, button["center"])
+                time.sleep(4)
+                box = self.find_node(self.dump_nodes(device), COMMENT_BOX_TEXTS)
+                opened_sheet = True
+        if not box:
+            return False, "Comment box not found"
+        self.tap(device, box["center"])
+        time.sleep(1.5)
+        typed, err = self.type_text(device, comment)
+        if not typed:
+            return False, err
+        time.sleep(2)
+        self.run_adb_command(device, ["shell", "input", "keyevent", "66"])
+        time.sleep(3)
+        send = self.find_node(self.dump_nodes(device), ["Send", "Post", "Publish"], exact=True)
+        if send:
+            self.tap(device, send["center"])
+            time.sleep(2)
+        time.sleep(3)
+        self.hide_keyboard(device)
+        if opened_sheet:
+            # Close the comments sheet so a following like/share sees the post again
+            self.run_adb_command(device, ["shell", "input", "keyevent", "4"])
+            time.sleep(2)
+        return True, ""
+
+    def share_post(self, device: str, url: str, caption: Optional[str] = None) -> Tuple[bool, str]:
+        """Share the post to the account's own feed via 'Share now'"""
+        if caption and not self.text_is_ascii(caption) and not self.keyboard_installed(device):
+            return False, "Bangla keyboard (ADBKeyBoard) not installed on device"
+        nodes = self.find_action_bar(device, url)
+        share = self.find_node(nodes or [], ["share button"])
+        if not share:
+            return False, "Share button not found"
+        self.tap(device, share["center"])
+        time.sleep(4)
+
+        nodes = self.dump_nodes(device)
+        if not self.find_node(nodes, ["Share now"], exact=True):
+            return False, "Share sheet did not open"
+        if caption:
+            box = self.find_node(nodes, ["Say something"])
+            if box:
+                self.tap(device, box["center"])
+                time.sleep(1.5)
+                typed, err = self.type_text(device, caption)
+                if not typed:
+                    return False, err
+                time.sleep(2)
+            nodes = self.dump_nodes(device)
+            if not self.find_node(nodes, ["Share now"], exact=True):
+                self.hide_keyboard(device)
+                nodes = self.dump_nodes(device)
+
+        share_now = self.find_node(nodes, ["Share now"], exact=True)
+        if not share_now:
+            return False, "'Share now' button not found"
+        self.tap(device, share_now["center"])
+        time.sleep(5)
+        return True, ""
+
+    def run_post_actions(
+            self,
+            run_id: int,
+            post_url: str,
+            actions: List[str],
+            devices: List[Dict],
+            share_text: Optional[str] = None,
+            action_delays: Optional[Dict[str, int]] = None,
+            device_delay_min: Optional[int] = None,
+            device_delay_max: Optional[int] = None,
+            spread_minutes: Optional[float] = None,
+            start_at: Optional[datetime] = None,
+    ) -> None:
+        """
+        Perform the selected actions on every device, one device at a time.
+        Per device the order is always like -> comment -> share, waiting
+        action_delays[action] seconds before each one.
+        """
+        action_delays = action_delays or {}
+        ordered = [a for a in ACTION_ORDER if a in actions]
+        delay_min = device_delay_min if device_delay_min is not None else self.comment_delay_min
+        delay_max = max(delay_min, device_delay_max if device_delay_max is not None else self.comment_delay_max)
+
+        db = get_session()
+        run = db.get(AutomationRun, run_id)
+        ok_count = fail_count = 0
+        try:
+            # Wait for scheduled start
+            if start_at and start_at > datetime.now():
+                logger.info(f"Run {run_id} scheduled for {start_at}")
+                if not self.wait((start_at - datetime.now()).total_seconds()):
+                    run.status = 'stopped'
+                    run.end_time = datetime.now()
+                    db.query(PostAction).filter(PostAction.run_id == run_id).update(
+                        {PostAction.status: 'skipped', PostAction.error_message: 'Stopped before start'})
+                    db.commit()
+                    return
+            self.scheduled_start = None
+            run.status = 'running'
+            run.start_time = datetime.now()
+            db.commit()
+
+            run_started = time.time()
+            spread_step = (spread_minutes * 60 / len(devices)) if spread_minutes else None
+
+            for idx, item in enumerate(devices):
+                if self.stop_requested:
+                    break
+                device_ip = item["device_ip"]
+
+                # Gap between devices
+                if idx > 0:
+                    if spread_step:
+                        gap = run_started + idx * spread_step - time.time()
+                    else:
+                        gap = random.uniform(delay_min, delay_max)
+                    if gap > 0:
+                        logger.info(f"Waiting {gap:.1f}s before next device")
+                        if not self.wait(gap):
+                            break
+
+                records = {
+                    r.action_type: r for r in db.query(PostAction).filter(
+                        PostAction.run_id == run_id, PostAction.device_id == item["device_id"]
+                    ).all()
+                }
+                for r in records.values():
+                    r.status = 'processing'
+                db.commit()
+
+                def finish(rec: PostAction, success: bool, msg: str = "") -> None:
+                    nonlocal ok_count, fail_count
+                    rec.status = 'success' if success else 'failed'
+                    rec.error_message = msg or None
+                    rec.executed_at = datetime.now()
+                    if success:
+                        ok_count += 1
+                    else:
+                        fail_count += 1
+                    db.commit()
+
+                if not self.check_device_ready(device_ip):
+                    for r in records.values():
+                        finish(r, False, "Device not ready")
+                    continue
+
+                ok, err = False, ""
+                for attempt in range(2):
+                    ok, err = self.open_post(device_ip, post_url)
+                    if ok or self.stop_requested:
+                        break
+                    logger.warning(f"Opening post failed on {device_ip}: {err}")
+                if not ok:
+                    for r in records.values():
+                        finish(r, False, err)
+                    continue
+
+                for action in ordered:
+                    rec = records.get(action)
+                    if not rec:
+                        continue
+                    if not self.wait(action_delays.get(action, 0)):
+                        break
+                    logger.info(f"{action} on {device_ip}")
+                    try:
+                        if action == "like":
+                            success, msg = self.like_post(device_ip, post_url)
+                        elif action == "comment":
+                            success, msg = self.comment_on_post(device_ip, post_url, rec.text or "")
+                        else:
+                            success, msg = self.share_post(device_ip, post_url, rec.text)
+                    except Exception as e:
+                        success, msg = False, str(e)
+                    finish(rec, success, msg)
+
+                device = db.get(Device, item["device_id"])
+                device.last_active = datetime.now()
+                db.commit()
+
+            if self.stop_requested:
+                db.query(PostAction).filter(
+                    PostAction.run_id == run_id,
+                    PostAction.status.in_(['pending', 'processing'])
+                ).update({PostAction.status: 'skipped', PostAction.error_message: 'Stopped'},
+                         synchronize_session=False)
+            run.status = 'stopped' if self.stop_requested else 'completed'
+            run.end_time = datetime.now()
+            run.successful_comments = ok_count
+            run.failed_comments = fail_count
+            db.commit()
+        except Exception as e:
+            logger.error(f"Action run {run_id} error: {e}")
+            db.rollback()
+            run = db.get(AutomationRun, run_id)
+            if run:
+                run.status = 'failed'
+                run.end_time = datetime.now()
+                db.commit()
+        finally:
+            db.close()
+            self.is_running = False
+            self.stop_requested = False
+            self.scheduled_start = None
 
     def get_automation_status(self) -> Dict:
         """Get current automation status"""

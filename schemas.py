@@ -79,6 +79,53 @@ class BatchCommentRequest(BaseModel):
     comment_delay_max: Optional[int] = None
 
 
+# Post actions (like / comment / share)
+class ActionType(str, Enum):
+    LIKE = "like"
+    COMMENT = "comment"
+    SHARE = "share"
+
+
+class DeviceActionInput(BaseModel):
+    device_ip: str
+    comment_text: Optional[str] = None
+
+
+class ActionBatchRequest(BaseModel):
+    post_url: str = Field(..., description="Facebook post URL")
+    actions: List[ActionType] = Field(..., min_length=1, description="Actions to perform (run in order like → comment → share)")
+    devices: List[DeviceActionInput] = Field(..., min_length=1)
+    share_text: Optional[str] = Field(None, description="Optional caption when sharing to own profile")
+    action_delays: Dict[ActionType, int] = Field(default_factory=dict, description="Seconds to wait before each action on a device")
+    device_delay_min: Optional[int] = Field(None, ge=0)
+    device_delay_max: Optional[int] = Field(None, ge=0)
+    spread_minutes: Optional[float] = Field(None, gt=0, description="Spread device starts evenly over this many minutes (overrides device delay)")
+    start_at: Optional[datetime] = Field(None, description="Local time to start; omit to start now")
+
+
+class ActionBatchStartResponse(BaseModel):
+    message: str
+    run_id: int
+    total_devices: int
+    total_actions: int
+    status: str
+    start_at: Optional[datetime] = None
+
+
+class PostActionResponse(BaseModel):
+    id: int
+    run_id: Optional[int] = None
+    device_id: int
+    device_ip: Optional[str] = None
+    action_type: str
+    text: Optional[str] = None
+    post_url: str
+    status: str
+    error_message: Optional[str] = None
+    executed_at: Optional[datetime] = None
+    created_at: datetime
+
+
 # Config device list update
 class DeviceListUpdate(BaseModel):
     devices: List[str]
@@ -122,6 +169,20 @@ class FbLoginDevice(BaseModel):
 
 class FbLoginResponse(BaseModel):
     devices: List[FbLoginDevice]
+
+
+class KeyboardDevice(BaseModel):
+    serial: str
+    installed: bool
+    error: Optional[str] = None
+
+
+class KeyboardStatusResponse(BaseModel):
+    devices: List[KeyboardDevice]
+
+
+class KeyboardInstallRequest(BaseModel):
+    devices: List[str] = Field(..., min_length=1)
 
 
 class DeviceStatusResponse(BaseModel):
@@ -190,6 +251,8 @@ class AutomationStatus(BaseModel):
     failed_comments: int
     start_time: Optional[datetime] = None
     devices_active: int
+    state: str = "idle"  # idle, scheduled, running, stopping
+    scheduled_start: Optional[datetime] = None
 
 
 class AutomationStartResponse(BaseModel):

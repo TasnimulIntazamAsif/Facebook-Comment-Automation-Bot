@@ -14,11 +14,12 @@ import os
 import re
 import time
 import subprocess
+import threading
 from pathlib import Path
 from contextlib import asynccontextmanager
 
 from database import engine, get_db, init_db
-from models import Base, Device, Comment, AutomationRun
+from models import Base, Device, Comment, AutomationRun, PostAction
 from schemas import *
 from facebook_automation_enhanced import EnhancedFacebookCommentBot
 
@@ -76,8 +77,8 @@ Multi-device Facebook comment automation API.
 **Flow:**
 1. Configure devices (`POST /config/devices`)
 2. Check ADB connection (`GET /adb/devices`) and FB login state (`GET /adb/fb-login`)
-3. Post comments per device (`POST /comments/batch`)
-4. Track progress (`GET /automation/status`, `GET /comments`)
+3. Like / comment / share per device (`POST /actions/batch`) — or comments only (`POST /comments/batch`)
+4. Track progress (`GET /automation/status`, `GET /actions`, `GET /comments`)
 
 **Frontend UI:** served at `/`  |  **Swagger docs:** `/docs`  |  **ReDoc:** `/redoc`
 """,
@@ -264,6 +265,32 @@ async def check_fb_login():
 
     with ThreadPoolExecutor(max_workers=8) as executor:
         results = list(executor.map(check_one, serials))
+    return {"devices": results}
+
+
+@app.get("/adb/keyboard", response_model=KeyboardStatusResponse, tags=["ADB"])
+def keyboard_status():
+    """Which configured devices have ADBKeyBoard (needed to type Bangla / emoji)"""
+    if not bot:
+        raise HTTPException(status_code=503, detail="Bot not initialized")
+    serials = load_config().get("devices", [])
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        installed = list(executor.map(bot.keyboard_installed, serials))
+    return {"devices": [{"serial": s, "installed": i} for s, i in zip(serials, installed)]}
+
+
+@app.post("/adb/keyboard/install", response_model=KeyboardStatusResponse, tags=["ADB"])
+def install_keyboard(payload: KeyboardInstallRequest):
+    """Install ADBKeyBoard (tools/ADBKeyboard.apk) on the given devices"""
+    if not bot:
+        raise HTTPException(status_code=503, detail="Bot not initialized")
+
+    def install_one(serial: str) -> dict:
+        ok, err = bot.install_keyboard(serial)
+        return {"serial": serial, "installed": ok, "error": err or None}
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        results = list(executor.map(install_one, payload.devices))
     return {"devices": results}
 
 
@@ -459,6 +486,106 @@ async def retry_comment(comment_id: int, db: Session = Depends(get_db)):
     return {"message": "Comment queued for retry", "comment_id": comment_id}
 
 
+# ==================== Like / Comment / Share ====================
+
+@app.post("/actions/batch", response_model=ActionBatchStartResponse, tags=["Actions"])
+async def post_batch_actions(request: ActionBatchRequest, db: Session = Depends(get_db)):
+    """
+    Like, comment and/or share a post from multiple devices.
+
+    Per device the actions run in order like → comment → share, waiting
+    `action_delays[action]` seconds before each. Devices run one after another,
+    separated by a random `device_delay_min..max` gap, or spread evenly over
+    `spread_minutes`. Set `start_at` (local time) to schedule the run.
+    """
+    if not bot:
+        raise HTTPException(status_code=503, detail="Bot not initialized")
+    if bot.is_running:
+        raise HTTPException(status_code=409, detail="Automation is already running or scheduled")
+
+    actions = [a.value for a in dict.fromkeys(request.actions)]
+    if "comment" in actions:
+        missing = [d.device_ip for d in request.devices if not (d.comment_text or "").strip()]
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Comment text missing for: {', '.join(missing)}")
+
+    run = AutomationRun(status='scheduled' if request.start_at else 'running')
+    db.add(run)
+    db.commit()
+
+    devices = []
+    for item in request.devices:
+        device = db.query(Device).filter(Device.device_ip == item.device_ip).first()
+        if not device:
+            device = bot.register_device(item.device_ip)
+        devices.append({"device_ip": item.device_ip, "device_id": device.id})
+        for action in actions:
+            text = None
+            if action == "comment":
+                text = item.comment_text.strip()
+            elif action == "share":
+                text = (request.share_text or "").strip() or None
+            db.add(PostAction(run_id=run.id, device_id=device.id, action_type=action,
+                              text=text, post_url=request.post_url, status='pending'))
+    run.total_comments = len(devices) * len(actions)
+    db.commit()
+
+    bot.is_running = True
+    bot.stop_requested = False
+    bot.current_run_id = run.id
+    bot.scheduled_start = request.start_at if request.start_at and request.start_at > datetime.now() else None
+
+    threading.Thread(
+        target=bot.run_post_actions,
+        kwargs=dict(
+            run_id=run.id,
+            post_url=request.post_url,
+            actions=actions,
+            devices=devices,
+            share_text=request.share_text,
+            action_delays={k.value: v for k, v in request.action_delays.items()},
+            device_delay_min=request.device_delay_min,
+            device_delay_max=request.device_delay_max,
+            spread_minutes=request.spread_minutes,
+            start_at=request.start_at,
+        ),
+        daemon=True,
+    ).start()
+
+    return {
+        "message": "Scheduled" if bot.scheduled_start else "Started",
+        "run_id": run.id,
+        "total_devices": len(devices),
+        "total_actions": run.total_comments,
+        "status": "scheduled" if bot.scheduled_start else "running",
+        "start_at": bot.scheduled_start,
+    }
+
+
+@app.get("/actions", response_model=List[PostActionResponse], tags=["Actions"])
+async def get_actions(
+        run_id: Optional[int] = None,
+        status: Optional[str] = None,
+        limit: int = 500,
+        db: Session = Depends(get_db)
+):
+    """List like/comment/share actions (latest run if run_id is omitted)"""
+    if run_id is None:
+        latest = db.query(PostAction.run_id).order_by(PostAction.id.desc()).first()
+        if not latest:
+            return []
+        run_id = latest[0]
+    query = db.query(PostAction).filter(PostAction.run_id == run_id)
+    if status:
+        query = query.filter(PostAction.status == status)
+    rows = query.order_by(PostAction.id).limit(limit).all()
+    return [
+        {**{c.name: getattr(r, c.name) for c in PostAction.__table__.columns},
+         "device_ip": r.device.device_ip if r.device else None}
+        for r in rows
+    ]
+
+
 # ==================== Automation Control ====================
 
 @app.get("/automation/status", response_model=AutomationStatus, tags=["Automation"])
@@ -479,7 +606,11 @@ async def get_automation_status(db: Session = Depends(get_db)):
         successful_comments=latest_run.successful_comments if latest_run else 0,
         failed_comments=latest_run.failed_comments if latest_run else 0,
         start_time=latest_run.start_time if latest_run else None,
-        devices_active=status['devices_active']
+        devices_active=status['devices_active'],
+        state=("stopping" if bot.stop_requested and bot.is_running
+               else "scheduled" if bot.scheduled_start
+               else "running" if bot.is_running else "idle"),
+        scheduled_start=bot.scheduled_start
     )
 
 
@@ -513,7 +644,7 @@ async def stop_automation():
     if not bot.is_running:
         raise HTTPException(status_code=409, detail="No automation is currently running")
 
-    bot.is_running = False
+    bot.stop_requested = True
     return {"message": "Automation stop signal sent"}
 
 

@@ -54,6 +54,24 @@ class CommentLog(Base):
     device = relationship("Device", back_populates="logs")
 
 
+class PostAction(Base):
+    """One like / comment / share performed by one device on one post"""
+    __tablename__ = "post_actions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    run_id = Column(Integer, ForeignKey("automation_runs.id"), nullable=True, index=True)
+    device_id = Column(Integer, ForeignKey("devices.id"), nullable=False)
+    action_type = Column(String(20), nullable=False)  # like, comment, share
+    text = Column(Text, nullable=True)  # comment text or share caption
+    post_url = Column(Text, nullable=False)
+    status = Column(String(20), default='pending')  # pending, processing, success, failed, skipped
+    error_message = Column(Text, nullable=True)
+    executed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    device = relationship("Device")
+
+
 class AutomationRun(Base):
     __tablename__ = "automation_runs"
 
