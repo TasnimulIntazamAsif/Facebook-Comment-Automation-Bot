@@ -1,4 +1,4 @@
-# facebook_automation_enhanced.py
+# app/automation/engine.py
 import subprocess
 import time
 import random
@@ -7,14 +7,10 @@ import logging
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
-from database import get_session
-from models import Device, Comment, CommentLog, AutomationRun, PostAction
-import os
 import base64
-from pathlib import Path
-from dotenv import load_dotenv
-
-load_dotenv()
+from app.config import BASE_DIR, get_settings
+from app.database import get_session
+from app.models import Device, Comment, CommentLog, AutomationRun, PostAction
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +19,7 @@ ACTION_ORDER = ["like", "comment", "share"]
 # that 'adb shell input text' cannot. It is only switched on while typing.
 ADB_KEYBOARD_PACKAGE = "com.android.adbkeyboard"
 ADB_KEYBOARD_IME = "com.android.adbkeyboard/.AdbIME"
-ADB_KEYBOARD_APK = Path(__file__).resolve().parent / "tools" / "ADBKeyboard.apk"
+ADB_KEYBOARD_APK = BASE_DIR / "tools" / "ADBKeyboard.apk"
 SHELL_SPECIAL_CHARS = "\\\"'`$&|;<>()*~"
 
 COMMENT_BOX_TEXTS = [
@@ -33,21 +29,20 @@ COMMENT_BOX_TEXTS = [
 
 
 class EnhancedFacebookCommentBot:
-    def __init__(self, db_session: Optional[Session] = None):
-        self.adb_path = os.getenv("ADB_PATH", "adb")
-        self.facebook_package = os.getenv("FACEBOOK_PACKAGE", "com.facebook.katana")
-        self.db = db_session or get_session()
+    def __init__(self):
+        settings = get_settings()
+        self.adb_path = settings.adb_path
+        self.facebook_package = settings.facebook_package
         self.current_run_id = None
         self.is_running = False
         self.stop_requested = False
         self.scheduled_start: Optional[datetime] = None
         self.device_cache = {}
 
-        # Configuration from environment
-        self.page_load_timeout = int(os.getenv("PAGE_LOAD_TIMEOUT", 15))
-        self.max_retry_attempts = int(os.getenv("MAX_RETRY_ATTEMPTS", 3))
-        self.comment_delay_min = int(os.getenv("COMMENT_DELAY_MIN", 30))
-        self.comment_delay_max = int(os.getenv("COMMENT_DELAY_MAX", 60))
+        self.page_load_timeout = settings.page_load_timeout
+        self.max_retry_attempts = settings.max_retry_attempts
+        self.comment_delay_min = settings.comment_delay_min
+        self.comment_delay_max = settings.comment_delay_max
 
     def run_adb_command(self, device: str, command_list: list) -> Tuple[str, str, bool]:
         """Execute ADB command with retry logic"""

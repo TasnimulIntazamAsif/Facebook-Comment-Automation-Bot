@@ -1,9 +1,8 @@
-# models.py
+# app/models/automation.py
 from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Index, TIMESTAMP
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
-from database import Base
-import datetime
+from app.database import Base
 
 
 class Device(Base):
