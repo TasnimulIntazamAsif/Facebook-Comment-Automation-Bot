@@ -1,9 +1,47 @@
-# Environment variables / secrets
+# =====================================================
+# SECRETS / CREDENTIALS — NEVER COMMIT THESE
+# =====================================================
+
+# Environment variables (contains DATABASE_URL with credentials)
 .env
 .env.*
 !.env.example
+!.env.sample
 
+# Credential / key files
+credentials*.json
+credentials*.txt
+*credential*
+secret*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.ssh/
+.npmrc
+.pypirc
+config.local.*
+secrets.json
+secrets.yaml
+secrets.yml
+
+# SOCKS5 / proxy config files (contain proxy usernames/passwords)
+sock5 Format.txt
+sock5*.txt
+socks*.txt
+*proxy*.txt
+Socket/
+
+# Local databases (may contain sensitive data)
+*.db
+*.sqlite
+*.sqlite3
+
+# =====================================================
 # Python
+# =====================================================
 __pycache__/
 *.py[cod]
 *$py.class
@@ -13,22 +51,41 @@ build/
 dist/
 *.egg-info/
 .eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.tox/
 
+# =====================================================
 # Virtual environments
+# =====================================================
 .venv/
 venv/
 env/
+ENV/
 
-# IDE
+# =====================================================
+# IDE / editors
+# =====================================================
 .idea/
 .vscode/
+*.swp
+*.swo
+*~
 
+# =====================================================
 # Logs and runtime data
+# =====================================================
 logs/
 *.log
 facebook_comments_log.json
 facebook_likes_log.json
 
-# OS
+# =====================================================
+# Misc / OS
+# =====================================================
 .DS_Store
 Thumbs.db
+desktop.ini

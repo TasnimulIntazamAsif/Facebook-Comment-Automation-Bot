@@ -46,21 +46,31 @@ class EnhancedFacebookCommentBot:
 
     def get_active_devices(self) -> List[Device]:
         """Get all active devices from database"""
-        return self.db.query(Device).filter(Device.status == 'active').all()
+        session = get_session()
+        try:
+            return session.query(Device).filter(Device.status == 'active').all()
+        finally:
+            session.close()
 
-    def register_device(self, device_ip: str) -> Device:
-        """Register or update device in database"""
-        device = self.db.query(Device).filter(Device.device_ip == device_ip).first()
-        if not device:
-            device = Device(
-                device_ip=device_ip,
-                device_name=f"Device_{device_ip.replace('.', '_')}",
-                status='active'
-            )
-            self.db.add(device)
-            self.db.commit()
-            self.db.refresh(device)
-        return device
+    def register_device(self, device_ip: str, db: Optional[Session] = None) -> Device:
+        """Register or update device in database (fresh session if none given)"""
+        own_session = db is None
+        session = db or get_session()
+        try:
+            device = session.query(Device).filter(Device.device_ip == device_ip).first()
+            if not device:
+                device = Device(
+                    device_ip=device_ip,
+                    device_name=f"Device_{device_ip.replace('.', '_')}",
+                    status='active'
+                )
+                session.add(device)
+                session.commit()
+                session.refresh(device)
+            return device
+        finally:
+            if own_session:
+                session.close()
 
     def check_device_ready(self, device_ip: str) -> bool:
         """Check if device is ready"""
@@ -97,6 +107,110 @@ class EnhancedFacebookCommentBot:
             logger.error(f"UI dump error for {device}: {e}")
             return None
 
+    def find_text(self, device: str, target_texts: List[str]) -> Optional[Tuple[int, int]]:
+        """Find first UI element whose text matches any of target_texts"""
+        try:
+            self.run_adb_command(device, ["shell", "uiautomator", "dump", "/data/local/tmp/uidump.xml"])
+            stdout, _, success = self.run_adb_command(device, ["shell", "cat", "/data/local/tmp/uidump.xml"])
+
+            if not success or not stdout:
+                return None
+
+            for target_text in target_texts:
+                patterns = [
+                    rf'text="{re.escape(target_text)}".*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+                    rf'text=".*?{re.escape(target_text)}.*?".*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+                ]
+                for pattern in patterns:
+                    match = re.search(pattern, stdout, re.IGNORECASE)
+                    if match:
+                        x1, y1, x2, y2 = map(int, match.groups())
+                        return int((x1 + x2) / 2), int((y1 + y2) / 2)
+            return None
+        except Exception as e:
+            logger.error(f"find_text error for {device}: {e}")
+            return None
+
+    def get_screen_size(self, device: str) -> Tuple[int, int]:
+        """Get device screen size in pixels (width, height)"""
+        stdout, _, success = self.run_adb_command(device, ["shell", "wm", "size"])
+        if success:
+            match = re.search(r"(\d+)x(\d+)", stdout)
+            if match:
+                return int(match.group(1)), int(match.group(2))
+        return 1080, 2400
+
+    def text_is_ascii(self, text: str) -> bool:
+        """ADB 'input text' only supports ASCII characters"""
+        return all(ord(ch) < 128 for ch in text)
+
+    def dismiss_interstitials(self, device: str, max_rounds: int = 4) -> None:
+        """Dismiss FB blocking dialogs (e.g. 'Add mobile number' -> Skip, 'Not now', etc.)"""
+        for _ in range(max_rounds):
+            btn = self.find_text(device, ["Skip", "Not now", "Later", "Dismiss", "Got it"])
+            if btn:
+                logger.info(f"Dismissing interstitial dialog on {device}")
+                self.run_adb_command(device, ["shell", "input", "tap", str(btn[0]), str(btn[1])])
+                time.sleep(3)
+            else:
+                break
+
+    def app_installed(self, device: str, package: str) -> bool:
+        """Check if an app package is installed on the device"""
+        stdout, _, success = self.run_adb_command(device, ["shell", "pm", "list", "packages", package])
+        return success and package in stdout
+
+    def get_current_activity(self, device: str) -> str:
+        """Get the currently focused activity name"""
+        stdout, _, success = self.run_adb_command(device, ["shell", "dumpsys", "window"])
+        if success:
+            match = re.search(r"mCurrentFocus=.*?\s([\w.]+)/([\w.]+)", stdout)
+            if match:
+                return f"{match.group(1)}/{match.group(2)}"
+        return ""
+
+    def get_ui_texts(self, device: str) -> List[str]:
+        """Dump UI and return all visible texts"""
+        try:
+            self.run_adb_command(device, ["shell", "uiautomator", "dump", "/data/local/tmp/uidump.xml"])
+            stdout, _, success = self.run_adb_command(device, ["shell", "cat", "/data/local/tmp/uidump.xml"])
+            if not success or not stdout:
+                return []
+            return re.findall(r'text="([^"]*)"', stdout)
+        except Exception as e:
+            logger.error(f"get_ui_texts error for {device}: {e}")
+            return []
+
+    def is_logged_out(self, device: str) -> bool:
+        """
+        Detect Facebook login state using screen texts (activity names are
+        unreliable - FB's main feed activity is named LoginActivity).
+        """
+        act = self.get_current_activity(device).lower()
+        # Reliable logged-out activity names
+        if "loggedout" in act or "signincredential" in act:
+            return True
+
+        texts = " ".join(self.get_ui_texts(device)).lower()
+
+        # Logged-in indicators (feed)
+        logged_in_hints = ["what's on your mind", "create story", "whats on your mind"]
+        for hint in logged_in_hints:
+            if hint in texts:
+                return False
+
+        # Logged-out indicators (login form / google password chooser)
+        logged_out_hints = [
+            "email or phone", "mobile number or email", "forgot password",
+            "create new account", "choose a saved password", "sign-in options",
+            "log in"
+        ]
+        for hint in logged_out_hints:
+            if hint in texts:
+                return True
+
+        return False
+
     def click_element(self, device: str, text: str, fallback_coords: Tuple[int, int] = (540, 2150)) -> bool:
         """Click UI element by text or fallback to coordinates"""
         coords = self.get_ui_coordinates(device, text)
@@ -117,6 +231,12 @@ class EnhancedFacebookCommentBot:
         """Launch Facebook app with force stop"""
         try:
             logger.info(f"Launching Facebook on {device}")
+
+            # Wake up screen and dismiss keyguard (devices may be locked)
+            self.run_adb_command(device, ["shell", "input", "keyevent", "224"])  # KEYCODE_WAKEUP
+            self.run_adb_command(device, ["shell", "wm", "dismiss-keyguard"])
+            time.sleep(1)
+
             self.run_adb_command(device, ["shell", "am", "force-stop", self.facebook_package])
             time.sleep(1.5)
 
@@ -151,44 +271,92 @@ class EnhancedFacebookCommentBot:
             logger.error(f"Failed to navigate to post on {device}: {e}")
             return False
 
-    def post_comment(self, device: str, comment: str, url: str) -> bool:
-        """Execute the complete comment posting process"""
+    def post_comment(self, device: str, comment: str, url: str) -> Tuple[bool, str]:
+        """Execute the complete comment posting process. Returns (success, error_message)."""
         try:
             logger.info(f"Posting comment on {device}")
 
+            # ADB 'input text' cannot type non-ASCII (Bangla etc.) characters
+            if not self.text_is_ascii(comment):
+                return False, "Comment contains non-ASCII characters (ADB input text only supports English)"
+
+            # Check Facebook app is installed
+            if not self.app_installed(device, self.facebook_package):
+                return False, "Facebook app not installed on device"
+
             # Launch Facebook
             if not self.launch_facebook(device):
-                return False
+                return False, "Failed to launch Facebook"
+
+            # Dismiss blocking dialogs (add mobile number, etc.)
+            self.dismiss_interstitials(device)
+
+            # Check login state
+            if self.is_logged_out(device):
+                return False, "Facebook not logged in on device"
 
             # Navigate to post
             if not self.navigate_to_post(device, url):
-                return False
+                return False, "Failed to navigate to post"
 
-            # Click comment box
-            if not self.click_element(device, "Write a comment...", (540, 2150)):
-                self.click_element(device, "Comment...", (540, 1800))
+            # Wait for the post to load and find the comment box
+            box = None
+            retried_link = False
+            for attempt in range(8):
+                # Login screen may appear after navigation too
+                if self.is_logged_out(device):
+                    return False, "Facebook not logged in on device"
 
-            time.sleep(1)
+                # Interstitial dialogs may appear at any point
+                self.dismiss_interstitials(device)
 
-            # Type comment with spaces handling
+                box = self.find_text(device, [
+                    "Write a comment...", "Write a comment", "Write a public comment",
+                    "Add a comment...", "Add a comment", "Comment as", "Leave a comment"
+                ])
+                if box:
+                    break
+
+                # Deep link stuck on loading screen -> go back and retry the link once
+                act = self.get_current_activity(device)
+                if "deeplink" in act.lower() and not retried_link:
+                    logger.info(f"Deep link stuck on {device}, going back and retrying")
+                    self.run_adb_command(device, ["shell", "input", "keyevent", "4"])
+                    time.sleep(3)
+                    self.navigate_to_post(device, url)
+                    retried_link = True
+
+                logger.info(f"Comment box not visible yet on {device} (attempt {attempt + 1}/8)")
+                time.sleep(5)
+
+            if not box:
+                return False, "Post did not load (comment box not found)"
+
+            # Tap the comment box to focus it
+            self.run_adb_command(device, ["shell", "input", "tap", str(box[0]), str(box[1])])
+            time.sleep(1.5)
+
+            # Type the comment (spaces must be %s for adb input text)
             spaced_comment = comment.replace(" ", "%s")
             self.run_adb_command(device, ["shell", "input", "text", spaced_comment])
             time.sleep(2)
 
-            # Click post button or press Enter
-            if not self.click_element(device, "Send", (540, 2350)):
-                if not self.click_element(device, "Post", (540, 2350)):
-                    # Press Enter as fallback
-                    for _ in range(3):
-                        self.run_adb_command(device, ["shell", "input", "keyevent", "66"])
-                        time.sleep(0.3)
+            # Submit with Enter key (posts the comment in FB comment box)
+            self.run_adb_command(device, ["shell", "input", "keyevent", "66"])
+            time.sleep(3)
+
+            # Fallback: click Send/Post if Enter didn't submit
+            send = self.find_text(device, ["Send", "Post", "Publish"])
+            if send:
+                self.run_adb_command(device, ["shell", "input", "tap", str(send[0]), str(send[1])])
+                time.sleep(2)
 
             time.sleep(5)
-            return True
+            return True, ""
 
         except Exception as e:
             logger.error(f"Error posting comment on {device}: {e}")
-            return False
+            return False, str(e)
 
     def process_comment(self, comment_data: Dict) -> Dict:
         """Process a single comment with retry logic"""
@@ -211,11 +379,13 @@ class EnhancedFacebookCommentBot:
         # Attempt comment posting with retries
         for attempt in range(self.max_retry_attempts):
             try:
-                if self.post_comment(device_ip, comment_text, post_url):
+                ok, err = self.post_comment(device_ip, comment_text, post_url)
+                if ok:
                     result['success'] = True
                     break
                 else:
-                    logger.warning(f"Comment attempt {attempt + 1} failed on {device_ip}")
+                    result['error'] = err or f"Attempt {attempt + 1} failed"
+                    logger.warning(f"Comment attempt {attempt + 1} failed on {device_ip}: {err}")
                     time.sleep(5 * (attempt + 1))  # Progressive delay
             except Exception as e:
                 result['error'] = str(e)
@@ -223,7 +393,13 @@ class EnhancedFacebookCommentBot:
 
         return result
 
-    def run_batch_comments(self, comments: Dict[str, str], post_url: str) -> Dict:
+    def run_batch_comments(
+            self,
+            comments: Dict[str, str],
+            post_url: str,
+            delay_min: Optional[int] = None,
+            delay_max: Optional[int] = None
+    ) -> Dict:
         """Run batch of comments for multiple devices"""
         results = {
             'total': len(comments),
@@ -232,10 +408,18 @@ class EnhancedFacebookCommentBot:
             'results': []
         }
 
+        # Optional per-run delay overrides (fall back to env config)
+        run_delay_min = delay_min if delay_min is not None else self.comment_delay_min
+        run_delay_max = delay_max if delay_max is not None else self.comment_delay_max
+        run_delay_max = max(run_delay_min, run_delay_max)
+
+        # Use a dedicated DB session for this run (never share with API requests)
+        db = get_session()
+
         # Start automation run
         run = AutomationRun(status='running')
-        self.db.add(run)
-        self.db.commit()
+        db.add(run)
+        db.commit()
         self.current_run_id = run.id
         self.is_running = True
 
@@ -243,9 +427,9 @@ class EnhancedFacebookCommentBot:
             for device_ip, comment_text in comments.items():
                 try:
                     # Check if device exists, create if not
-                    device = self.db.query(Device).filter(Device.device_ip == device_ip).first()
+                    device = db.query(Device).filter(Device.device_ip == device_ip).first()
                     if not device:
-                        device = self.register_device(device_ip)
+                        device = self.register_device(device_ip, db)
 
                     # Create comment record
                     comment = Comment(
@@ -254,8 +438,8 @@ class EnhancedFacebookCommentBot:
                         post_url=post_url,
                         status='processing'
                     )
-                    self.db.add(comment)
-                    self.db.commit()
+                    db.add(comment)
+                    db.commit()
 
                     # Process comment
                     start_time = datetime.now()
@@ -286,8 +470,8 @@ class EnhancedFacebookCommentBot:
                         error_message=comment.error_message,
                         response_time=int((end_time - start_time).total_seconds() * 1000)
                     )
-                    self.db.add(log)
-                    self.db.commit()
+                    db.add(log)
+                    db.commit()
 
                     results['results'].append({
                         'device': device_ip,
@@ -296,7 +480,7 @@ class EnhancedFacebookCommentBot:
                     })
 
                     # Delay between comments
-                    delay = random.uniform(self.comment_delay_min, self.comment_delay_max)
+                    delay = random.uniform(run_delay_min, run_delay_max)
                     logger.info(f"Waiting {delay:.1f} seconds before next comment")
                     time.sleep(delay)
 
@@ -315,20 +499,25 @@ class EnhancedFacebookCommentBot:
             run.total_comments = results['total']
             run.successful_comments = results['successful']
             run.failed_comments = results['failed']
-            self.db.commit()
+            db.commit()
 
         except Exception as e:
             logger.error(f"Batch processing error: {e}")
             run.status = 'failed'
-            self.db.commit()
+            db.commit()
         finally:
+            db.close()
             self.is_running = False
 
         return results
 
     def get_automation_status(self) -> Dict:
         """Get current automation status"""
-        devices = self.db.query(Device).filter(Device.status == 'active').count()
+        session = get_session()
+        try:
+            devices = session.query(Device).filter(Device.status == 'active').count()
+        finally:
+            session.close()
         return {
             'is_running': self.is_running,
             'current_run_id': self.current_run_id,

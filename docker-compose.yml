@@ -25,7 +25,7 @@ services:
     build: .
     container_name: facebook_automation_app
     environment:
-      DATABASE_URL: postgresql://postgres:asif2896@localhost:5432/facebook_automation
+      DATABASE_URL: ${DATABASE_URL}
       ADB_PATH: /usr/bin/adb
     ports:
       - "8000:8000"

@@ -1,6 +1,6 @@
 # schemas.py
 from pydantic import BaseModel, Field, HttpUrl
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Any
 from datetime import datetime
 from enum import Enum
 
@@ -75,6 +75,97 @@ class BatchCommentRequest(BaseModel):
     comments: Dict[str, str] = Field(..., description="Device IP to comment mapping")
     post_url: str = Field(..., description="Facebook post URL")
     device_filter: Optional[str] = None
+    comment_delay_min: Optional[int] = None
+    comment_delay_max: Optional[int] = None
+
+
+# Config device list update
+class DeviceListUpdate(BaseModel):
+    devices: List[str]
+
+
+class DeviceListUpdateResponse(BaseModel):
+    devices: List[str]
+
+
+# App config
+class AppConfig(BaseModel):
+    devices: List[str] = []
+    facebook_package: Optional[str] = None
+    default_post_url: Optional[str] = None
+    app_launch_wait: Optional[int] = None
+    page_load_wait: Optional[int] = None
+    click_delay: Optional[float] = None
+    wait_after_like: Optional[int] = None
+    log_file: Optional[str] = None
+    max_retries: Optional[int] = None
+    retry_backoff: Optional[float] = None
+
+
+# ADB
+class AdbDevice(BaseModel):
+    serial: str
+    ip: str
+    state: str
+
+
+class AdbDevicesResponse(BaseModel):
+    devices: List[AdbDevice]
+    error: Optional[str] = None
+
+
+class FbLoginDevice(BaseModel):
+    serial: str
+    state: str  # ok | logged_out | unknown | error
+    activity: Optional[str] = None
+
+
+class FbLoginResponse(BaseModel):
+    devices: List[FbLoginDevice]
+
+
+class DeviceStatusResponse(BaseModel):
+    device_id: int
+    device_ip: str
+    is_ready: bool
+    status: str
+    last_active: Optional[datetime] = None
+
+
+# Generic message responses
+class MessageResponse(BaseModel):
+    message: str
+
+
+class RetryResponse(BaseModel):
+    message: str
+    comment_id: int
+
+
+class DeleteDeviceResponse(BaseModel):
+    message: str
+
+
+class StopAutomationResponse(BaseModel):
+    message: str
+
+
+# Health
+class HealthResponse(BaseModel):
+    status: str
+    database: str
+    timestamp: str
+
+
+# Automation runs
+class AutomationRunResponse(BaseModel):
+    id: int
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    total_comments: int
+    successful_comments: int
+    failed_comments: int
+    status: str
 
 
 class BatchCommentResponse(BaseModel):
@@ -82,6 +173,12 @@ class BatchCommentResponse(BaseModel):
     successful: int
     failed: int
     results: List[CommentResponse]
+
+
+class BatchStartResponse(BaseModel):
+    message: str
+    total_comments: int
+    status: str
 
 
 # Automation Control

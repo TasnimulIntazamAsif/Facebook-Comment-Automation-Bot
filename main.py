@@ -1,10 +1,20 @@
 # main.py
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from typing import List, Dict
+from sqlalchemy import text
 from sqlalchemy.orm import Session
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import logging
 import uvicorn
+import json
+import os
+import re
+import time
+import subprocess
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 from database import engine, get_db, init_db
@@ -25,6 +35,23 @@ Base.metadata.create_all(bind=engine)
 # Initialize bot instance
 bot = None
 
+# Config file path
+CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def load_config() -> dict:
+    """Load config.json"""
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_config(cfg: dict) -> dict:
+    """Save config.json"""
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+    return cfg
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -43,25 +70,51 @@ async def lifespan(app: FastAPI):
 # Create FastAPI app
 app = FastAPI(
     title="Facebook Comment Automation API",
-    description="Automated Facebook comment posting with device management",
-    version="2.0.0",
-    lifespan=lifespan
+    description="""
+Multi-device Facebook comment automation API.
+
+**Flow:**
+1. Configure devices (`POST /config/devices`)
+2. Check ADB connection (`GET /adb/devices`) and FB login state (`GET /adb/fb-login`)
+3. Post comments per device (`POST /comments/batch`)
+4. Track progress (`GET /automation/status`, `GET /comments`)
+
+**Frontend UI:** served at `/`  |  **Swagger docs:** `/docs`  |  **ReDoc:** `/redoc`
+""",
+    version="3.0.0",
+    lifespan=lifespan,
+    contact={"name": "iBOS Limited"},
+    license_info={"name": "Proprietary"},
 )
 
 # Add CORS middleware
+# CORS_ORIGINS env: "*" (any origin) or comma-separated origins, e.g. "http://localhost:3000,https://myapp.example.com"
+_cors_raw = os.getenv("CORS_ORIGINS", "*").strip()
+if _cors_raw == "*":
+    _cors_origins = ["*"]
+    _cors_credentials = False  # credentials not allowed with wildcard origin (browser spec)
+else:
+    _cors_origins = [o.strip() for o in _cors_raw.split(",") if o.strip()]
+    _cors_credentials = True
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=_cors_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
 
 
 # ==================== API Endpoints ====================
 
-@app.get("/", tags=["Root"])
+@app.get("/", include_in_schema=False)
 async def root():
+    """Serve the web UI"""
+    index_file = STATIC_DIR / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
     return {
         "message": "Facebook Comment Automation API",
         "version": "2.0.0",
@@ -70,9 +123,153 @@ async def root():
     }
 
 
+# ==================== Config Management ====================
+
+@app.get("/config", response_model=AppConfig, tags=["Config"])
+async def get_config():
+    """Get current app configuration (config.json contents)"""
+    return load_config()
+
+
+@app.post("/config/devices", response_model=DeviceListUpdateResponse, tags=["Config"])
+async def update_config_devices(payload: DeviceListUpdate):
+    """Update the device list in config.json"""
+    cfg = load_config()
+    cfg["devices"] = payload.devices
+    save_config(cfg)
+    return {"devices": cfg["devices"]}
+
+
+# ==================== ADB Device Management ====================
+
+@app.get("/adb/devices", response_model=AdbDevicesResponse, tags=["ADB"])
+async def list_adb_devices():
+    """List devices currently connected to ADB"""
+    adb_path = (bot.adb_path if bot else None) or os.getenv("ADB_PATH", "adb")
+    devices = []
+    try:
+        result = subprocess.run(
+            [adb_path, "devices", "-l"],
+            capture_output=True, text=True, timeout=20
+        )
+        for line in result.stdout.strip().splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 2:
+                serial = parts[0]
+                state = parts[1]
+                entry = {
+                    "serial": serial,
+                    "ip": serial.split(":")[0] if ":" in serial else serial,
+                    "state": "online" if state == "device" else state
+                }
+                if ":" in serial:  # network device
+                    devices.append(entry)
+    except Exception as e:
+        logger.error(f"ADB devices listing failed: {e}")
+        return {"devices": [], "error": str(e)}
+    return {"devices": devices}
+
+
+@app.get("/adb/fb-login", response_model=FbLoginResponse, tags=["ADB"])
+async def check_fb_login():
+    """Check Facebook login state on all configured devices (launches FB app on each)"""
+    adb_path = (bot.adb_path if bot else None) or os.getenv("ADB_PATH", "adb")
+    cfg = load_config()
+    serials = cfg.get("devices", [])
+
+    def check_one(serial: str) -> dict:
+        try:
+            # Wake screen and unlock first
+            subprocess.run(
+                [adb_path, "-s", serial, "shell", "input", "keyevent", "224"],
+                capture_output=True, timeout=20
+            )
+            subprocess.run(
+                [adb_path, "-s", serial, "shell", "wm", "dismiss-keyguard"],
+                capture_output=True, timeout=20
+            )
+            subprocess.run(
+                [adb_path, "-s", serial, "shell", "monkey",
+                 "-p", "com.facebook.katana",
+                 "-c", "android.intent.category.LAUNCHER", "1"],
+                capture_output=True, timeout=30
+            )
+            time.sleep(9)
+
+            def dump_texts() -> list:
+                subprocess.run(
+                    [adb_path, "-s", serial, "shell", "uiautomator", "dump",
+                     "/data/local/tmp/fbchk.xml"],
+                    capture_output=True, timeout=30
+                )
+                out = subprocess.run(
+                    [adb_path, "-s", serial, "shell", "cat", "/data/local/tmp/fbchk.xml"],
+                    capture_output=True, text=True, timeout=20
+                ).stdout
+                return re.findall(r'text="([^"]*)"', out)
+
+            texts = dump_texts()
+            joined = " ".join(texts).lower()
+
+            # Dismiss 'Add mobile number' interstitial if present
+            if "add a mobile number" in joined:
+                raw = subprocess.run(
+                    [adb_path, "-s", serial, "shell", "cat", "/data/local/tmp/fbchk.xml"],
+                    capture_output=True, text=True, timeout=20
+                ).stdout
+                for btn in ["Skip", "Not now", "Later"]:
+                    m = re.search(
+                        r'text="' + btn + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', raw)
+                    if m:
+                        x = (int(m.group(1)) + int(m.group(3))) // 2
+                        y = (int(m.group(2)) + int(m.group(4))) // 2
+                        subprocess.run(
+                            [adb_path, "-s", serial, "shell", "input", "tap", str(x), str(y)],
+                            capture_output=True, timeout=20
+                        )
+                        time.sleep(4)
+                        texts = dump_texts()
+                        joined = " ".join(texts).lower()
+                        break
+
+            # Text-based login state detection (activity names unreliable)
+            logged_in = any(h in joined for h in ["what's on your mind", "create story"])
+            logged_out = any(h in joined for h in [
+                "email or phone", "mobile number or email", "forgot password",
+                "create new account", "choose a saved password", "sign-in options", "log in"
+            ])
+
+            out = subprocess.run(
+                [adb_path, "-s", serial, "shell", "dumpsys", "window"],
+                capture_output=True, text=True, timeout=20
+            ).stdout
+            match = re.search(r"mCurrentFocus=.*?\s([\w.]+)/([\w.]+)", out)
+            act = f"{match.group(1)}/{match.group(2)}" if match else ""
+            low = act.lower()
+
+            if "loggedout" in low or "signincredential" in low:
+                state = "logged_out"
+            elif logged_in:
+                state = "ok"
+            elif logged_out:
+                state = "logged_out"
+            else:
+                state = "unknown"
+            return {"serial": serial, "state": state, "activity": act}
+        except Exception as e:
+            return {"serial": serial, "state": "error", "activity": str(e)}
+
+    if not serials:
+        return {"devices": []}
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(check_one, serials))
+    return {"devices": results}
+
+
 # ==================== Device Management ====================
 
-@app.post("/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
+@app.post("/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED, tags=["Devices"])
 async def register_device(device: DeviceCreate, db: Session = Depends(get_db)):
     """Register a new device in the system"""
     existing = db.query(Device).filter(Device.device_ip == device.device_ip).first()
@@ -86,19 +283,19 @@ async def register_device(device: DeviceCreate, db: Session = Depends(get_db)):
     return new_device
 
 
-@app.get("/devices", response_model=List[DeviceResponse])
+@app.get("/devices", response_model=List[DeviceResponse], tags=["Devices"])
 async def list_devices(db: Session = Depends(get_db)):
     """List all registered devices"""
     return db.query(Device).all()
 
 
-@app.get("/devices/active", response_model=List[DeviceResponse])
+@app.get("/devices/active", response_model=List[DeviceResponse], tags=["Devices"])
 async def list_active_devices(db: Session = Depends(get_db)):
     """List only active devices"""
     return db.query(Device).filter(Device.status == 'active').all()
 
 
-@app.put("/devices/{device_id}", response_model=DeviceResponse)
+@app.put("/devices/{device_id}", response_model=DeviceResponse, tags=["Devices"])
 async def update_device(device_id: int, device_update: DeviceBase, db: Session = Depends(get_db)):
     """Update device information"""
     device = db.query(Device).filter(Device.id == device_id).first()
@@ -113,7 +310,7 @@ async def update_device(device_id: int, device_update: DeviceBase, db: Session =
     return device
 
 
-@app.delete("/devices/{device_id}")
+@app.delete("/devices/{device_id}", response_model=DeleteDeviceResponse, tags=["Devices"])
 async def delete_device(device_id: int, db: Session = Depends(get_db)):
     """Remove a device from the system"""
     device = db.query(Device).filter(Device.id == device_id).first()
@@ -134,7 +331,7 @@ async def delete_device(device_id: int, db: Session = Depends(get_db)):
     return {"message": "Device deleted successfully"}
 
 
-@app.get("/devices/{device_id}/status")
+@app.get("/devices/{device_id}/status", response_model=DeviceStatusResponse, tags=["Devices"])
 async def check_device_status(device_id: int, db: Session = Depends(get_db)):
     """Check if a device is ready and connected"""
     device = db.query(Device).filter(Device.id == device_id).first()
@@ -163,7 +360,7 @@ async def check_device_status(device_id: int, db: Session = Depends(get_db)):
 
 # ==================== Comment Management ====================
 
-@app.post("/comments", response_model=CommentResponse, status_code=status.HTTP_201_CREATED)
+@app.post("/comments", response_model=CommentResponse, status_code=status.HTTP_201_CREATED, tags=["Comments"])
 async def create_comment(comment: CommentCreate, db: Session = Depends(get_db)):
     """Create a single comment to be posted"""
     # Verify device exists
@@ -181,7 +378,7 @@ async def create_comment(comment: CommentCreate, db: Session = Depends(get_db)):
     return new_comment
 
 
-@app.post("/comments/batch", response_model=BatchCommentResponse)
+@app.post("/comments/batch", response_model=BatchStartResponse, tags=["Comments"])
 async def post_batch_comments(
         request: BatchCommentRequest,
         background_tasks: BackgroundTasks,
@@ -205,7 +402,9 @@ async def post_batch_comments(
     background_tasks.add_task(
         bot.run_batch_comments,
         request.comments,
-        request.post_url
+        request.post_url,
+        request.comment_delay_min,
+        request.comment_delay_max
     )
 
     return {
@@ -215,7 +414,7 @@ async def post_batch_comments(
     }
 
 
-@app.get("/comments", response_model=List[CommentResponse])
+@app.get("/comments", response_model=List[CommentResponse], tags=["Comments"])
 async def get_comments(
         status: Optional[str] = None,
         device_id: Optional[int] = None,
@@ -233,7 +432,7 @@ async def get_comments(
     return query.order_by(Comment.created_at.desc()).limit(limit).all()
 
 
-@app.get("/comments/{comment_id}", response_model=CommentResponse)
+@app.get("/comments/{comment_id}", response_model=CommentResponse, tags=["Comments"])
 async def get_comment(comment_id: int, db: Session = Depends(get_db)):
     """Get a specific comment by ID"""
     comment = db.query(Comment).filter(Comment.id == comment_id).first()
@@ -242,7 +441,7 @@ async def get_comment(comment_id: int, db: Session = Depends(get_db)):
     return comment
 
 
-@app.put("/comments/{comment_id}/retry")
+@app.put("/comments/{comment_id}/retry", response_model=RetryResponse, tags=["Comments"])
 async def retry_comment(comment_id: int, db: Session = Depends(get_db)):
     """Retry a failed comment"""
     comment = db.query(Comment).filter(Comment.id == comment_id).first()
@@ -262,7 +461,7 @@ async def retry_comment(comment_id: int, db: Session = Depends(get_db)):
 
 # ==================== Automation Control ====================
 
-@app.get("/automation/status", response_model=AutomationStatus)
+@app.get("/automation/status", response_model=AutomationStatus, tags=["Automation"])
 async def get_automation_status(db: Session = Depends(get_db)):
     """Get current automation status"""
     if not bot:
@@ -284,7 +483,7 @@ async def get_automation_status(db: Session = Depends(get_db)):
     )
 
 
-@app.get("/automation/runs", response_model=List[Dict])
+@app.get("/automation/runs", response_model=List[AutomationRunResponse], tags=["Automation"])
 async def get_automation_runs(limit: int = 50, db: Session = Depends(get_db)):
     """Get historical automation runs"""
     runs = db.query(AutomationRun).order_by(
@@ -305,7 +504,7 @@ async def get_automation_runs(limit: int = 50, db: Session = Depends(get_db)):
     ]
 
 
-@app.post("/automation/stop")
+@app.post("/automation/stop", response_model=StopAutomationResponse, tags=["Automation"])
 async def stop_automation():
     """Stop the running automation process"""
     if not bot:
@@ -320,12 +519,12 @@ async def stop_automation():
 
 # ==================== Health Check ====================
 
-@app.get("/health")
+@app.get("/health", response_model=HealthResponse, tags=["Health"])
 async def health_check(db: Session = Depends(get_db)):
     """Health check endpoint"""
     try:
         # Test database connection
-        db.execute("SELECT 1")
+        db.execute(text("SELECT 1"))
         db_connected = True
     except:
         db_connected = False
@@ -343,6 +542,6 @@ if __name__ == "__main__":
         "main:app",
         host="0.0.0.0",
         port=8000,
-        reload=True,
+        reload=False,
         log_level="info"
     )

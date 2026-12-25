@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import List, Dict
 
 # ==================== ADB পাথ সেট করুন ====================
-ADB_PATH = r"C:\platform-tools\adb.exe"
+ADB_PATH = r"C:\github Asi\Facebook-Comment-Automation-Bot\Socket\android-sdk-platform-tools-adb-37-0-4\platform-tools\adb.exe"
 
 if not os.path.exists(ADB_PATH):
     ADB_PATH = r"C:\platform-tools\adb"
@@ -28,26 +28,25 @@ NEW_POST_URL = "https://www.facebook.com/iboslimited/posts/pfbid02f9wxG58pZYJhrR
 
 # ==================== ডিভাইস ও কমেন্ট ম্যাপিং ====================
 DEVICE_CONFIG = {
-    "172.17.6.107:5555": {"comment": "Great content! Very informative and well presented.", "url": NEW_POST_URL},
-    "172.17.6.113:5555": {"comment": "Thanks for sharing this valuable post. Really helpful.", "url": NEW_POST_URL},
-    "172.17.6.117:5555": {"comment": "I really appreciate this insightful content. Keep it up.", "url": NEW_POST_URL},
-    "172.17.6.118:5555": {"comment": "Looking forward to more amazing content like this.", "url": NEW_POST_URL},
-    "172.17.6.119:5555": {"comment": "This is excellent work. Very well explained.", "url": NEW_POST_URL},
-    "172.17.6.120:5555": {"comment": "Very helpful information. Thanks for sharing.", "url": NEW_POST_URL},
-    "172.17.6.143:5555": {"comment": "Such a great perspective on this topic. Well done.", "url": NEW_POST_URL},
-    "172.17.6.149:5555": {"comment": "I completely agree with everything you've shared.", "url": NEW_POST_URL},
-    "172.17.6.74:5555": {"comment": "Well articulated and very insightful. Great job.", "url": NEW_POST_URL},
-    "172.17.6.83:5555": {"comment": "This made my day. Really appreciate your efforts.", "url": NEW_POST_URL},
-    "172.17.6.84:5555": {"comment": "Excellent points. Very well researched content.", "url": NEW_POST_URL},
-    "172.17.6.86:5555": {"comment": "I learned something new today. Thanks for sharing.", "url": NEW_POST_URL},
-    "172.17.6.87:5555": {"comment": "Brilliant work! Keep sharing such quality content.", "url": NEW_POST_URL},
-    "172.17.6.88:5555": {"comment": "This is a game-changer. Thanks for the insights.", "url": NEW_POST_URL},
-    "172.17.6.89:5555": {"comment": "Very well explained and easy to understand.", "url": NEW_POST_URL},
-    "172.17.6.90:5555": {"comment": "Inspiring content as always. Keep it up.", "url": NEW_POST_URL},
-    "172.17.6.91:5555": {"comment": "Thank you for the great value you provide.", "url": NEW_POST_URL},
-    "172.17.6.94:5555": {"comment": "I appreciate your hard work on this content.", "url": NEW_POST_URL},
-    "172.17.6.97:5555": {"comment": "So much value in this post. Really informative.", "url": NEW_POST_URL},
-    "172.17.6.98:5555": {"comment": "Amazing content! Keep sharing such great posts.", "url": NEW_POST_URL}
+    "192.168.2.73:5555": {"comment": "Great content! Very informative and well presented.", "url": NEW_POST_URL},
+    "192.168.2.74:5555": {"comment": "Thanks for sharing this valuable post. Really helpful.", "url": NEW_POST_URL},
+    "192.168.2.76:5555": {"comment": "I really appreciate this insightful content. Keep it up.", "url": NEW_POST_URL},
+    "192.168.2.77:5555": {"comment": "Looking forward to more amazing content like this.", "url": NEW_POST_URL},
+    "192.168.2.78:5555": {"comment": "This is excellent work. Very well explained.", "url": NEW_POST_URL},
+    "192.168.2.79:5555": {"comment": "Very helpful information. Thanks for sharing.", "url": NEW_POST_URL},
+    "192.168.2.80:5555": {"comment": "Such a great perspective on this topic. Well done.", "url": NEW_POST_URL},
+    "192.168.2.81:5555": {"comment": "I completely agree with everything you've shared.", "url": NEW_POST_URL},
+    "192.168.2.82:5555": {"comment": "Well articulated and very insightful. Great job.", "url": NEW_POST_URL},
+    "192.168.2.84:5555": {"comment": "This made my day. Really appreciate your efforts.", "url": NEW_POST_URL},
+    "192.168.2.85:5555": {"comment": "Excellent points. Very well researched content.", "url": NEW_POST_URL},
+    "192.168.2.87:5555": {"comment": "I learned something new today. Thanks for sharing.", "url": NEW_POST_URL},
+    "192.168.2.88:5555": {"comment": "Brilliant work! Keep sharing such quality content.", "url": NEW_POST_URL},
+    "192.168.2.89:5555": {"comment": "This is a game-changer. Thanks for the insights.", "url": NEW_POST_URL},
+    "192.168.2.90:5555": {"comment": "Very well explained and easy to understand.", "url": NEW_POST_URL},
+    "192.168.2.91:5555": {"comment": "Inspiring content as always. Keep it up.", "url": NEW_POST_URL},
+    "192.168.2.92:5555": {"comment": "Thank you for the great value you provide.", "url": NEW_POST_URL},
+    "192.168.2.93:5555": {"comment": "I appreciate your hard work on this content.", "url": NEW_POST_URL},
+    "192.168.2.94:5555": {"comment": "So much value in this post. Really informative.", "url": NEW_POST_URL}
 }
 
 
