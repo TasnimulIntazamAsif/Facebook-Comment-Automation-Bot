@@ -76,7 +76,7 @@ def test_login_sets_cookies_and_routes_by_role(client, admin):
     r = login(client, admin.email)
     assert r.status_code == 200 and r.json()["role"] == "admin"
     assert "access_token" in r.cookies and "refresh_token" in r.cookies
-    assert client.get("/", follow_redirects=False).headers["location"] == "/admin"
+    assert client.get("/", follow_redirects=False).headers["location"] == "/admin/campaigns"
     assert client.get("/admin").status_code == 200
     assert client.get("/admin/users").status_code == 200
 

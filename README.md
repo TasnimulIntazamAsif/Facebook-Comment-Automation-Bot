@@ -8,6 +8,12 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 
 ## ✨ Features
 
+**Campaigns (users ↔ admin)**
+- A user sends a request: the post link, sample comments (English or Bangla), which actions they want, roughly how many accounts, a preferred time and notes.
+- The admin builds a plan on the campaign board: picks phones, writes a comment per phone (or fills them from the samples), chooses actions and timing, and sends a proposal with a message.
+- The user sees the plan as counts, the exact comment texts and the timing (**never phone details**), then **approves** it or **asks for changes**. They can cancel until they approve.
+- If the admin changes the plan after approval, the user has to approve again. Every step is kept in a timeline, and the other side gets an email.
+
 **Automation (admin)**
 - Like, comment and share (to the account's own feed) on a post. Pick any combination; on each phone the order is always Like → Comment → Share.
 - A different comment for every phone, in **English or Bangla** (and emoji).
@@ -27,7 +33,7 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 - Tailwind CSS. **Light mode by default** with a dark mode switch, remembered per browser.
 - Admins see the Automation and Users pages. Regular users can't open admin pages or call admin APIs.
 
-> **Coming next:** campaigns. A user submits a post URL and sample comments, the admin builds a plan, the user approves it, and the admin runs it in the background. The user home page is a placeholder until then.
+> **Coming next:** running approved campaigns from the campaign page in a background worker (so runs survive restarts), with several campaigns at once on different phones. Until then, run approved plans from the Automation page.
 
 ---
 
@@ -124,12 +130,20 @@ The server starts on **http://localhost:8000**. On the first start it creates th
 | Address | What it is |
 |---|---|
 | http://localhost:8000 | Web app. It sends you to login, then to your home page |
+| http://localhost:8000/admin/campaigns | Campaign board (admin home) |
 | http://localhost:8000/admin | Automation panel (admin) |
 | http://localhost:8000/admin/users | User management (admin) |
 | http://localhost:8000/docs | API documentation (Swagger) |
 | http://localhost:8000/health | Health check (shows if the database is connected) |
 
 Stop the server with `Ctrl + C`.
+
+### Campaign workflow
+
+1. **User:** **My campaigns → + New request**, fill in the post link and sample comments, then **Send request**.
+2. **Admin:** **Campaigns** shows it under *Needs attention*. Open it, tick the actions, pick phones (**Select N online** uses the requested number), press **✨ Fill comments from samples** and edit them, set the timing, write a message and press **📨 Send proposal**. **💾 Save draft** keeps your work without showing it to the user. **Reject request** asks for a reason.
+3. **User:** opens the campaign, reviews the plan and presses **✓ Approve plan** or **Request changes**.
+4. **Admin:** approved campaigns appear under *Approved, ready to run*.
 
 ### Using the automation panel
 
@@ -209,10 +223,10 @@ app/
   auth/              Passwords, login tokens, Google verification, access checks
   models/            Database tables
   schemas/           API request/response shapes
-  routers/           /auth, /api/admin/users and the HTML page routes
-  services/          User actions, email, audit log
+  routers/           /auth, /api/campaigns, /api/admin/campaigns, /api/admin/users and the HTML pages
+  services/          Campaign workflow, user actions, email, audit log
 alembic/             Database migrations
-pages/               HTML pages (login, signup, admin/*, user/*)
+pages/               HTML pages (login, signup, admin/* incl. campaign board and plan builder, user/* campaigns)
 static/
   css/               Tailwind source (input.css) and built CSS (tailwind.css)
   js/                Shared scripts: app.js (API + top bar), auth.js, theme.js

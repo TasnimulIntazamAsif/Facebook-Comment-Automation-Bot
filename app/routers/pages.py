@@ -31,7 +31,7 @@ def to_login(request: Request) -> RedirectResponse:
 def home_for(user: User) -> str:
     if user.status != UserStatus.ACTIVE:
         return "/pending"
-    return "/admin" if user.is_admin else "/app"
+    return "/admin/campaigns" if user.is_admin else "/app"
 
 
 @router.get("/")
@@ -81,13 +81,32 @@ def account_page(request: Request, user: Optional[User] = Depends(get_optional_u
     return page("account.html")
 
 
-@router.get("/app")
-def user_home(request: Request, user: Optional[User] = Depends(get_optional_user)):
+def user_page(request: Request, user: Optional[User], name: str):
     if not user:
         return to_login(request)
     if user.status != UserStatus.ACTIVE or user.is_admin:
         return RedirectResponse(home_for(user), status_code=303)
-    return page("user/home.html")
+    return page(name)
+
+
+@router.get("/app")
+def user_home(request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return user_page(request, user, "user/campaigns.html")
+
+
+@router.get("/app/campaigns/new")
+def user_new_campaign(request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return user_page(request, user, "user/campaign-form.html")
+
+
+@router.get("/app/campaigns/{campaign_id}")
+def user_campaign(campaign_id: int, request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return user_page(request, user, "user/campaign.html")
+
+
+@router.get("/app/campaigns/{campaign_id}/edit")
+def user_edit_campaign(campaign_id: int, request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return user_page(request, user, "user/campaign-form.html")
 
 
 # ---- Admin ----
@@ -108,3 +127,13 @@ def admin_automation(request: Request, user: Optional[User] = Depends(get_option
 @router.get("/admin/users")
 def admin_users(request: Request, user: Optional[User] = Depends(get_optional_user)):
     return admin_page(request, user, "admin/users.html")
+
+
+@router.get("/admin/campaigns")
+def admin_campaigns(request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return admin_page(request, user, "admin/campaigns.html")
+
+
+@router.get("/admin/campaigns/{campaign_id}")
+def admin_campaign(campaign_id: int, request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return admin_page(request, user, "admin/campaign.html")

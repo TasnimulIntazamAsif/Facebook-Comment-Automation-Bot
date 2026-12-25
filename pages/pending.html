@@ -43,7 +43,7 @@ async function check(manual) {
   try {
     const me = await api('/auth/me');
     $('who').textContent = `${me.name} (${me.email})`;
-    if (me.status === 'active') location.href = me.role === 'admin' ? '/admin' : '/app';
+    if (me.status === 'active') location.href = me.role === 'admin' ? '/admin/campaigns' : '/app';
     else if (manual) toast('Not approved yet');
   } catch (e) {
     // Rejected / suspended accounts are logged out by the server

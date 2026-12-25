@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Campaign · FB Automation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+</head>
+<body>
+<main class="mx-auto max-w-5xl px-4 py-8">
+  <a href="/app" class="text-sm font-medium">← My campaigns</a>
+
+  <div id="notFound" class="card mt-4 hidden py-14 text-center">
+    <div class="mb-2 text-3xl">🔍</div>
+    <h1 class="text-lg font-semibold text-slate-900 dark:text-white">Campaign not found</h1>
+    <p class="mt-1 text-sm muted">It may have been removed, or the link is wrong.</p>
+  </div>
+
+  <div id="content" class="hidden">
+    <div class="mt-3 mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="page-title" id="title"></h1>
+          <span id="badge"></span>
+        </div>
+        <a id="postLink" class="mt-1 block truncate text-sm" target="_blank" rel="noopener noreferrer"></a>
+      </div>
+      <div class="flex gap-2">
+        <a id="editBtn" class="btn btn-secondary btn-sm hidden">✏️ Edit request</a>
+        <button id="cancelBtn" class="btn btn-ghost btn-sm hidden text-rose-600 dark:text-rose-400" onclick="cancelCampaign()">Cancel request</button>
+      </div>
+    </div>
+
+    <div id="banner" class="mb-5 rounded-2xl border p-4 text-sm"></div>
+
+    <div class="grid gap-5 lg:grid-cols-3">
+      <div class="space-y-5 lg:col-span-2">
+        <!-- Proposal -->
+        <section class="card hidden" id="proposalCard">
+          <h2 class="card-title">📋 The plan</h2>
+          <div id="adminMessage" class="mb-4 hidden rounded-xl bg-brand-50 p-3.5 text-sm text-slate-700 dark:bg-brand-500/10 dark:text-slate-200"></div>
+          <div class="mb-5 grid grid-cols-3 gap-3" id="stats"></div>
+          <div id="commentList" class="mb-5"></div>
+          <div id="shareText" class="mb-5 hidden"></div>
+          <dl class="grid gap-3 text-sm sm:grid-cols-3" id="timing"></dl>
+          <div id="respond" class="mt-6 hidden flex-wrap gap-2 border-t border-slate-200 pt-5 dark:border-slate-800">
+            <button class="btn btn-success" onclick="approve()">✓ Approve plan</button>
+            <button class="btn btn-secondary" onclick="openChanges()">Request changes</button>
+          </div>
+        </section>
+
+        <!-- Request -->
+        <section class="card">
+          <h2 class="card-title">📝 Your request</h2>
+          <dl class="space-y-4 text-sm" id="request"></dl>
+        </section>
+      </div>
+
+      <!-- Timeline -->
+      <section class="card h-fit">
+        <h2 class="card-title">🕒 Timeline</h2>
+        <ol class="relative space-y-5 border-l border-slate-200 pl-5 dark:border-slate-800" id="timeline"></ol>
+      </section>
+    </div>
+  </div>
+</main>
+
+<!-- Request changes -->
+<div class="modal-bg" id="changesModal">
+  <div class="card w-full max-w-md shadow-2xl">
+    <div class="mb-1 flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Request changes</h2>
+      <button class="btn btn-ghost btn-icon" onclick="$('changesModal').classList.remove('show')" aria-label="Close">✕</button>
+    </div>
+    <p class="mb-4 text-sm muted">Tell the admin what to change. They'll send you an updated plan.</p>
+    <div class="alert" id="changesAlert"></div>
+    <textarea class="input min-h-28" id="changesNote" maxlength="2000" placeholder="e.g. Please use fewer comments and start after 8 PM"></textarea>
+    <button class="btn btn-primary mt-4 w-full" onclick="sendChanges()">Send to admin</button>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script>
+const id = pathId();
+let c = null;
+
+const BANNERS = {
+  submitted: ['border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300',
+              '⏳ Request sent. The admin is preparing a plan. You\'ll get an email when it\'s ready.'],
+  proposed: ['border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
+             '👀 Your plan is ready. Review it below and approve it, or ask for changes.'],
+  changes_requested: ['border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300',
+                      '✏️ You asked for changes. The admin will send an updated plan.'],
+  user_approved: ['border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300',
+                  '✅ You approved the plan. The admin will run it.'],
+  rejected: ['border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300',
+             '✕ The admin declined this request.'],
+  cancelled: ['border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300',
+              'You cancelled this request.'],
+};
+const EVENT_TEXT = {
+  submitted: 'Request sent', proposed: 'Plan proposed', changes_requested: 'Changes requested',
+  user_approved: 'Plan approved', rejected: 'Request declined', cancelled: 'Request cancelled',
+};
+
+function stat(icon, label, n) {
+  return `<div class="rounded-xl border border-slate-200 p-3 text-center dark:border-slate-800 ${n ? '' : 'opacity-40'}">
+    <div class="text-2xl font-bold text-slate-900 dark:text-white">${n}</div>
+    <div class="text-xs muted">${icon} ${label}</div></div>`;
+}
+
+function term(label, value) {
+  return `<div><dt class="text-xs font-medium uppercase tracking-wide muted">${label}</dt><dd class="mt-1 text-slate-800 dark:text-slate-200">${value}</dd></div>`;
+}
+
+function render() {
+  document.title = `${c.title || 'Campaign #' + c.id} · FB Automation`;
+  $('title').textContent = c.title || `Campaign #${c.id}`;
+  $('badge').innerHTML = campaignBadge(c.status, true);
+  $('postLink').href = c.post_url;
+  $('postLink').textContent = c.post_url;
+  $('editBtn').href = `/app/campaigns/${c.id}/edit`;
+  $('editBtn').classList.toggle('hidden', !c.can_edit);
+  $('cancelBtn').classList.toggle('hidden', !c.can_cancel);
+
+  const [cls, text] = BANNERS[c.status] || ['', c.status];
+  let banner = text;
+  if (c.status === 'rejected' && c.reject_reason) banner += `<div class="mt-1"><b>Reason:</b> ${escapeHtml(c.reject_reason)}</div>`;
+  if (c.status === 'changes_requested' && c.change_request_note) banner += `<div class="mt-1"><b>Your note:</b> ${escapeHtml(c.change_request_note)}</div>`;
+  $('banner').className = `mb-5 rounded-2xl border p-4 text-sm ${cls}`;
+  $('banner').innerHTML = banner;
+
+  // Proposal
+  const p = c.proposal;
+  $('proposalCard').classList.toggle('hidden', !p);
+  if (p) {
+    $('adminMessage').classList.toggle('hidden', !c.admin_message);
+    $('adminMessage').innerHTML = c.admin_message ? `<div class="mb-1 text-xs font-semibold uppercase tracking-wide muted">Message from the admin</div>${escapeHtml(c.admin_message)}` : '';
+    $('stats').innerHTML = stat('👍', 'Likes', p.likes) + stat('💬', 'Comments', p.comments) + stat('↗️', 'Shares', p.shares);
+    $('commentList').innerHTML = p.comment_texts.length ? `
+      <div class="mb-2 text-xs font-semibold uppercase tracking-wide muted">Comments that will be posted</div>
+      <ul class="space-y-1.5">${p.comment_texts.map(t => `<li class="rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/60">💬 ${escapeHtml(t)}</li>`).join('')}</ul>` : '';
+    $('shareText').classList.toggle('hidden', !p.share_text);
+    $('shareText').innerHTML = p.share_text ? `<div class="mb-2 text-xs font-semibold uppercase tracking-wide muted">Text shared with the post</div>
+      <div class="rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/60">↗️ ${escapeHtml(p.share_text)}</div>` : '';
+    const spacing = p.spread_minutes ? `Spread over ${p.spread_minutes} min`
+      : (p.gap_seconds_min != null ? `${p.gap_seconds_min}–${p.gap_seconds_max} s between accounts` : '—');
+    $('timing').innerHTML =
+      term('Starts', p.start_at ? fmtDate(p.start_at) : 'When the admin starts it') +
+      term('Spacing', spacing) +
+      term('Takes about', p.estimated_minutes != null ? `${Math.max(1, Math.round(p.estimated_minutes))} min` : '—');
+    const respond = $('respond');
+    respond.classList.toggle('hidden', !c.can_respond);
+    respond.classList.toggle('flex', c.can_respond);
+  }
+
+  // Request
+  $('request').innerHTML =
+    term('Wants', actionChips(c.requested_actions)) +
+    (c.requested_quantity ? term('Accounts', c.requested_quantity) : '') +
+    (c.sample_comments.length ? term('Sample comments', `<ul class="list-disc space-y-1 pl-5">${c.sample_comments.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`) : '') +
+    (c.preferred_time ? term('Preferred time', fmtDate(c.preferred_time)) : '') +
+    (c.user_note ? term('Notes', escapeHtml(c.user_note)) : '') +
+    term('Sent', fmtDate(c.created_at));
+
+  // Timeline
+  $('timeline').innerHTML = c.timeline.slice().reverse().map(e => `
+    <li class="relative">
+      <span class="absolute -left-[27px] top-1 size-3 rounded-full border-2 border-white bg-brand-500 dark:border-slate-900"></span>
+      <div class="text-sm font-semibold text-slate-900 dark:text-white">${EVENT_TEXT[e.status] || escapeHtml(e.status)}</div>
+      <div class="text-xs muted">${escapeHtml(e.by)} · <span title="${escapeHtml(fmtDate(e.at))}">${timeAgo(e.at)}</span></div>
+      ${e.note ? `<div class="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">${escapeHtml(e.note)}</div>` : ''}
+    </li>`).join('');
+}
+
+async function approve() {
+  if (!confirm('Approve this plan? The admin can then run it.')) return;
+  try {
+    c = await api(`/api/campaigns/${id}/approve`, {json: {version: c.proposal_version}});
+    render();
+    toast('✅ Plan approved');
+  } catch (e) {
+    toast('❌ ' + e.message);
+    load();  // the plan may have changed
+  }
+}
+
+function openChanges() {
+  hideAlert('changesAlert');
+  $('changesNote').value = '';
+  $('changesModal').classList.add('show');
+  $('changesNote').focus();
+}
+
+async function sendChanges() {
+  const note = $('changesNote').value.trim();
+  if (!note) return showAlert('changesAlert', 'Describe what should change');
+  try {
+    c = await api(`/api/campaigns/${id}/request-changes`, {json: {note}});
+    $('changesModal').classList.remove('show');
+    render();
+    toast('Sent to the admin');
+  } catch (e) { showAlert('changesAlert', e.message); }
+}
+
+async function cancelCampaign() {
+  if (!confirm('Cancel this request? This cannot be undone.')) return;
+  try {
+    c = await api(`/api/campaigns/${id}/cancel`, {method: 'POST'});
+    render();
+    toast('Request cancelled');
+  } catch (e) { toast('❌ ' + e.message); }
+}
+
+async function load() {
+  try {
+    c = await api(`/api/campaigns/${id}`);
+    $('content').classList.remove('hidden');
+    render();
+  } catch (e) {
+    $('notFound').classList.remove('hidden');
+  }
+}
+
+(async () => {
+  try { await initPage(); } catch (e) { return; }
+  await load();
+  const q = new URLSearchParams(location.search);
+  if (q.get('sent')) toast('✅ Request sent to the admin');
+  if (q.get('saved')) toast('✅ Request updated');
+  if (q.get('sent') || q.get('saved')) history.replaceState(null, '', location.pathname);
+})();
+</script>
+</body>
+</html>

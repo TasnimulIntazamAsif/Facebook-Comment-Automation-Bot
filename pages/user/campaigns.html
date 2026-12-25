@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My campaigns · FB Automation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+</head>
+<body>
+<main class="mx-auto max-w-6xl px-4 py-8">
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="page-title" id="hello">My campaigns</h1>
+      <p class="page-sub">Send a post and sample comments. The admin prepares a plan, you approve it, then it runs.</p>
+    </div>
+    <a class="btn btn-primary" href="/app/campaigns/new">+ New request</a>
+  </div>
+
+  <!-- Needs your approval -->
+  <div id="attention" class="mb-5 hidden rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"></div>
+
+  <section class="card !p-0 overflow-hidden">
+    <div id="list" class="divide-y divide-slate-100 dark:divide-slate-800"></div>
+    <div id="empty" class="hidden px-6 py-16 text-center">
+      <div class="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-brand-50 text-3xl dark:bg-brand-500/10">📣</div>
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">No campaigns yet</h2>
+      <p class="mx-auto mt-2 mb-5 max-w-md text-sm muted">Start by sending the Facebook post you want to boost and a few sample comments.</p>
+      <a class="btn btn-primary" href="/app/campaigns/new">+ New request</a>
+    </div>
+  </section>
+</main>
+
+<script src="/static/js/app.js"></script>
+<script>
+function row(c) {
+  const title = c.title || `Campaign #${c.id}`;
+  return `
+    <a href="/app/campaigns/${c.id}" class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 text-slate-800 transition hover:bg-slate-50 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/40 dark:hover:text-white">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-semibold">${escapeHtml(title)}</span>
+          ${campaignBadge(c.status, true)}
+        </div>
+        <div class="mt-1 truncate text-xs muted">${escapeHtml(c.post_url)}</div>
+      </div>
+      <div class="flex flex-wrap gap-1">${actionChips(c.requested_actions)}</div>
+      <div class="w-28 text-right text-xs muted" title="${escapeHtml(fmtDate(c.updated_at))}">${timeAgo(c.updated_at)}</div>
+    </a>`;
+}
+
+(async () => {
+  try {
+    await initPage();
+    const list = await api('/api/campaigns');
+    $('list').innerHTML = list.map(row).join('');
+    $('empty').classList.toggle('hidden', list.length > 0);
+    const waiting = list.filter(c => c.status === 'proposed');
+    if (waiting.length) {
+      $('attention').innerHTML = `⏳ <b>${waiting.length} plan${waiting.length > 1 ? 's' : ''} waiting for your approval:</b> ` +
+        waiting.map(c => `<a class="font-semibold underline" href="/app/campaigns/${c.id}">${escapeHtml(c.title || 'Campaign #' + c.id)}</a>`).join(', ');
+      $('attention').classList.remove('hidden');
+    }
+  } catch (e) { toast('❌ ' + e.message); }
+})();
+</script>
+</body>
+</html>

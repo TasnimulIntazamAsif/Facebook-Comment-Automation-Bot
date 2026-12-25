@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Campaigns · Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+</head>
+<body>
+<main class="mx-auto max-w-6xl px-4 py-8">
+  <div class="mb-6">
+    <h1 class="page-title">📋 Campaigns</h1>
+    <p class="page-sub">Plan user requests, send proposals and track approvals</p>
+  </div>
+
+  <div class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4" id="kpis"></div>
+
+  <section class="card !p-0 overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+      <div class="flex flex-wrap gap-2" id="tabs"></div>
+      <input class="input sm:!w-64" type="search" id="search" placeholder="🔍 User, name or link">
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead>
+          <tr>
+            <th class="!pl-5">Campaign</th>
+            <th>User</th>
+            <th>Status</th>
+            <th class="hidden md:table-cell">Wants</th>
+            <th class="!pr-5 text-right">Updated</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="px-4 py-14 text-center text-sm muted hidden" id="empty">
+      <div class="mb-2 text-3xl">🗂️</div><span id="emptyText">Nothing here</span>
+    </div>
+  </section>
+</main>
+
+<script src="/static/js/app.js"></script>
+<script>
+const TABS = [
+  {key: 'attention', label: '🔔 Needs attention'},
+  {key: 'submitted', label: 'New'},
+  {key: 'changes_requested', label: 'Changes requested'},
+  {key: 'proposed', label: 'Plan sent'},
+  {key: 'user_approved', label: 'Approved'},
+  {key: 'rejected', label: 'Rejected'},
+  {key: 'cancelled', label: 'Cancelled'},
+  {key: '', label: 'All'},
+];
+let tab = new URLSearchParams(location.search).get('status') ?? 'attention';
+let searchTimer = null;
+
+function kpi(label, n, cls, key) {
+  return `<button onclick="setTab('${key}')" class="card cursor-pointer !p-4 text-left transition hover:border-brand-300 dark:hover:border-brand-500/50">
+    <div class="text-2xl font-bold ${cls}">${n}</div><div class="mt-0.5 text-xs font-medium muted">${label}</div></button>`;
+}
+
+function setTab(key) {
+  tab = key;
+  history.replaceState(null, '', key === 'attention' ? location.pathname : `?status=${key}`);
+  load();
+}
+
+async function load() {
+  const params = new URLSearchParams();
+  if (tab) params.set('status_filter', tab);
+  const q = $('search').value.trim();
+  if (q) params.set('q', q);
+  try {
+    const res = await api('/api/admin/campaigns?' + params);
+    const n = k => res.counts[k] || 0;
+    $('kpis').innerHTML =
+      kpi('New requests', n('submitted'), 'text-sky-600 dark:text-sky-400', 'submitted') +
+      kpi('Changes requested', n('changes_requested'), 'text-rose-600 dark:text-rose-400', 'changes_requested') +
+      kpi('Waiting for user', n('proposed'), 'text-amber-600 dark:text-amber-400', 'proposed') +
+      kpi('Approved, ready to run', n('user_approved'), 'text-emerald-600 dark:text-emerald-400', 'user_approved');
+    $('tabs').innerHTML = TABS.map(t => {
+      const count = t.key === 'attention' ? res.needs_attention : t.key ? n(t.key) : res.counts.total || 0;
+      return `<button class="tab ${tab === t.key ? 'active' : ''}" onclick="setTab('${t.key}')">${t.label}${count ? ` (${count})` : ''}</button>`;
+    }).join('');
+    setNavCount('navCampaigns', res.needs_attention);
+
+    $('rows').innerHTML = res.campaigns.map(c => `
+      <tr class="cursor-pointer" onclick="location.href='/admin/campaigns/${c.id}'">
+        <td class="!pl-5">
+          <a href="/admin/campaigns/${c.id}" class="font-semibold text-slate-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-400">${escapeHtml(c.title || 'Campaign #' + c.id)}</a>
+          <div class="max-w-xs truncate text-xs muted">${escapeHtml(c.post_url)}</div>
+        </td>
+        <td>
+          <div class="text-sm">${escapeHtml(c.user ? c.user.name : '—')}</div>
+          <div class="text-xs muted">${escapeHtml(c.user ? c.user.email : '')}</div>
+        </td>
+        <td>${campaignBadge(c.status)}</td>
+        <td class="hidden md:table-cell"><div class="flex flex-wrap gap-1">${actionChips(c.requested_actions)}</div>
+          ${c.requested_quantity ? `<div class="mt-1 text-xs muted">~${c.requested_quantity} accounts</div>` : ''}</td>
+        <td class="!pr-5 whitespace-nowrap text-right text-xs muted" title="${escapeHtml(fmtDate(c.updated_at))}">${timeAgo(c.updated_at)}</td>
+      </tr>`).join('');
+    $('empty').classList.toggle('hidden', res.campaigns.length > 0);
+    $('emptyText').textContent = tab === 'attention' ? 'All caught up. Nothing needs your attention.' : 'No campaigns in this list';
+  } catch (e) { toast('❌ ' + e.message); }
+}
+
+$('search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(load, 300);
+});
+
+(async () => {
+  try { await initPage(); load(); } catch (e) { toast(e.message); }
+})();
+</script>
+</body>
+</html>

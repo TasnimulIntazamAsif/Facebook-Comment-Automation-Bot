@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Campaign request · FB Automation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+</head>
+<body>
+<main class="mx-auto max-w-3xl px-4 py-8">
+  <a href="/app" class="text-sm font-medium" id="backLink">← My campaigns</a>
+  <h1 class="page-title mt-3" id="pageTitle">New campaign request</h1>
+  <p class="page-sub mb-6">Tell us which post to boost. The admin will send you a plan to approve before anything runs.</p>
+
+  <div class="alert" id="alert"></div>
+
+  <form id="form" class="space-y-5">
+    <section class="card space-y-4">
+      <h2 class="card-title !mb-0">The post</h2>
+      <div>
+        <label class="label" for="postUrl">Facebook post link <span class="text-rose-500">*</span></label>
+        <input class="input" type="url" id="postUrl" required placeholder="https://www.facebook.com/share/p/...">
+        <p class="hint">Open the post on Facebook → Share → Copy link.</p>
+      </div>
+      <div>
+        <label class="label" for="title">Campaign name <span class="font-normal muted">(optional)</span></label>
+        <input class="input" type="text" id="title" maxlength="150" placeholder="e.g. Eid offer post">
+      </div>
+    </section>
+
+    <section class="card space-y-4">
+      <h2 class="card-title !mb-0">What do you want?</h2>
+      <div class="grid gap-3 sm:grid-cols-3" id="actionBoxes">
+        <label class="action-tile flex cursor-pointer items-center gap-3 !p-3.5">
+          <input class="checkbox size-5" type="checkbox" value="like" checked> <span class="font-semibold">👍 Likes</span>
+        </label>
+        <label class="action-tile flex cursor-pointer items-center gap-3 !p-3.5">
+          <input class="checkbox size-5" type="checkbox" value="comment" checked> <span class="font-semibold">💬 Comments</span>
+        </label>
+        <label class="action-tile flex cursor-pointer items-center gap-3 !p-3.5">
+          <input class="checkbox size-5" type="checkbox" value="share"> <span class="font-semibold">↗️ Shares</span>
+        </label>
+      </div>
+      <div class="sm:w-60">
+        <label class="label" for="quantity">Roughly how many accounts? <span class="font-normal muted">(optional)</span></label>
+        <input class="input" type="number" id="quantity" min="1" max="10000" placeholder="e.g. 15">
+      </div>
+    </section>
+
+    <section class="card space-y-3" id="commentsCard">
+      <h2 class="card-title !mb-0">Sample comments <span class="text-xs font-normal normal-case tracking-normal muted">Bangla or English</span></h2>
+      <p class="hint !mt-0">Write a few comments in your style. The admin uses them for the plan and may adjust them so they don't all look the same.</p>
+      <div id="comments" class="space-y-2"></div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="addComment('')">+ Add comment</button>
+    </section>
+
+    <section class="card space-y-4">
+      <h2 class="card-title !mb-0">Timing & notes</h2>
+      <div class="sm:w-72">
+        <label class="label" for="preferredTime">Preferred time <span class="font-normal muted">(optional)</span></label>
+        <input class="input" type="datetime-local" id="preferredTime">
+      </div>
+      <div>
+        <label class="label" for="note">Notes for the admin <span class="font-normal muted">(optional)</span></label>
+        <textarea class="input min-h-24" id="note" maxlength="2000" placeholder="Anything we should know, e.g. spread over the evening"></textarea>
+      </div>
+    </section>
+
+    <div class="flex flex-wrap justify-end gap-2">
+      <a class="btn btn-secondary" href="/app" id="cancelLink">Cancel</a>
+      <button class="btn btn-primary" id="submitBtn" type="submit">Send request</button>
+    </div>
+  </form>
+</main>
+
+<script src="/static/js/app.js"></script>
+<script>
+const editId = location.pathname.endsWith('/edit') ? pathId() : null;
+
+function addComment(text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'flex gap-2';
+  wrap.innerHTML = `
+    <textarea class="input min-h-11 flex-1 resize-y !py-2" rows="1" maxlength="1000" placeholder="Write a sample comment...">${escapeHtml(text)}</textarea>
+    <button type="button" class="del-btn self-start" title="Remove" onclick="this.parentElement.remove()">✕</button>`;
+  $('comments').appendChild(wrap);
+}
+
+function selectedActions() {
+  return [...document.querySelectorAll('#actionBoxes input:checked')].map(i => i.value);
+}
+
+function syncActions() {
+  document.querySelectorAll('#actionBoxes label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+  $('commentsCard').classList.toggle('opacity-50', !selectedActions().includes('comment'));
+}
+document.querySelectorAll('#actionBoxes input').forEach(i => i.addEventListener('change', syncActions));
+
+function toLocalInput(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  hideAlert('alert');
+  const actions = selectedActions();
+  if (!actions.length) return showAlert('alert', 'Choose at least one: likes, comments or shares');
+  const comments = [...document.querySelectorAll('#comments textarea')].map(t => t.value.trim()).filter(Boolean);
+  if (actions.includes('comment') && !comments.length) return showAlert('alert', 'Add at least one sample comment');
+  const qty = parseInt($('quantity').value, 10);
+  const body = {
+    title: $('title').value.trim() || null,
+    post_url: $('postUrl').value.trim(),
+    requested_actions: actions,
+    sample_comments: comments,
+    requested_quantity: isNaN(qty) ? null : qty,
+    user_note: $('note').value.trim() || null,
+    preferred_time: $('preferredTime').value ? $('preferredTime').value + ':00' : null,
+  };
+  $('submitBtn').disabled = true;
+  try {
+    const c = editId
+      ? await api(`/api/campaigns/${editId}`, {method: 'PUT', json: body})
+      : await api('/api/campaigns', {json: body});
+    location.href = `/app/campaigns/${c.id}?${editId ? 'saved' : 'sent'}=1`;
+  } catch (err) {
+    showAlert('alert', err.message);
+    $('submitBtn').disabled = false;
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+});
+
+(async () => {
+  try {
+    await initPage();
+    if (editId) {
+      const c = await api(`/api/campaigns/${editId}`);
+      if (!c.can_edit) { location.href = `/app/campaigns/${editId}`; return; }
+      document.title = 'Edit request · FB Automation';
+      $('pageTitle').textContent = 'Edit request';
+      $('submitBtn').textContent = 'Save changes';
+      $('backLink').href = $('cancelLink').href = `/app/campaigns/${editId}`;
+      $('backLink').textContent = '← Back to campaign';
+      $('postUrl').value = c.post_url;
+      $('title').value = c.title || '';
+      $('quantity').value = c.requested_quantity || '';
+      $('note').value = c.user_note || '';
+      $('preferredTime').value = toLocalInput(c.preferred_time);
+      document.querySelectorAll('#actionBoxes input').forEach(i => i.checked = c.requested_actions.includes(i.value));
+      (c.sample_comments.length ? c.sample_comments : ['']).forEach(addComment);
+    } else {
+      addComment(''); addComment('');
+    }
+    syncActions();
+  } catch (e) { showAlert('alert', e.message); }
+})();
+</script>
+</body>
+</html>

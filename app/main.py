@@ -25,9 +25,10 @@ from app.models import Device, Comment, AutomationRun, PostAction
 from app.schemas import *
 from app.automation.engine import EnhancedFacebookCommentBot
 from app.services.users import ensure_first_admin
+from app.services.devices import load_config, save_config
 from app.auth.deps import require_admin
 from app.limiter import limiter
-from app.routers import admin_users, auth, pages
+from app.routers import admin_campaigns, admin_users, auth, campaigns, pages
 
 settings = get_settings()
 
@@ -43,22 +44,7 @@ logger = logging.getLogger(__name__)
 # Initialize bot instance
 bot = None
 
-# Config file path
-CONFIG_PATH = BASE_DIR / "config.json"
 STATIC_DIR = BASE_DIR / "static"
-
-
-def load_config() -> dict:
-    """Load config.json"""
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def save_config(cfg: dict) -> dict:
-    """Save config.json"""
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
-    return cfg
 
 
 @asynccontextmanager
@@ -124,6 +110,8 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.include_router(auth.router)
 app.include_router(admin_users.router)
+app.include_router(campaigns.router)
+app.include_router(admin_campaigns.router)
 app.include_router(pages.router)
 
 # Device / automation endpoints: admin only

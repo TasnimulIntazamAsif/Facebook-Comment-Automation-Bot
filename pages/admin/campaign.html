@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Campaign · Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+</head>
+<body>
+<main class="mx-auto max-w-6xl px-4 py-8">
+  <a href="/admin/campaigns" class="text-sm font-medium">← Campaigns</a>
+
+  <div id="notFound" class="card mt-4 hidden py-14 text-center">
+    <div class="mb-2 text-3xl">🔍</div>
+    <h1 class="text-lg font-semibold text-slate-900 dark:text-white">Campaign not found</h1>
+  </div>
+
+  <div id="content" class="hidden">
+    <div class="mt-3 mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="page-title" id="title"></h1>
+          <span id="badge"></span>
+        </div>
+        <div class="mt-1 text-sm muted" id="owner"></div>
+        <a id="postLink" class="mt-0.5 block truncate text-sm" target="_blank" rel="noopener noreferrer"></a>
+      </div>
+    </div>
+
+    <div id="banner" class="mb-5 hidden rounded-2xl border p-4 text-sm"></div>
+
+    <div class="grid gap-5 lg:grid-cols-3">
+      <div class="space-y-5 lg:col-span-2">
+
+        <!-- User request -->
+        <section class="card">
+          <h2 class="card-title">📝 User request</h2>
+          <dl class="grid gap-4 text-sm sm:grid-cols-2" id="request"></dl>
+        </section>
+
+        <!-- Plan builder -->
+        <section class="card" id="planCard">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="card-title !mb-0">🛠️ Plan</h2>
+            <span id="draftNote" class="badge badge-amber hidden">Draft differs from what the user saw</span>
+          </div>
+
+          <!-- Actions -->
+          <div class="grid gap-3 md:grid-cols-3">
+            <div class="action-tile" id="tile-like">
+              <label class="mb-3 flex cursor-pointer items-center gap-2.5 font-semibold text-slate-900 dark:text-white">
+                <input class="checkbox size-5" type="checkbox" id="actLike" onchange="syncTiles()"> 👍 Like
+              </label>
+              <div class="tile-body">
+                <label class="label" for="delayLike">Wait before (sec)</label>
+                <input class="input" type="number" id="delayLike" value="0" min="0">
+              </div>
+            </div>
+            <div class="action-tile" id="tile-comment">
+              <label class="mb-3 flex cursor-pointer items-center gap-2.5 font-semibold text-slate-900 dark:text-white">
+                <input class="checkbox size-5" type="checkbox" id="actComment" onchange="syncTiles()"> 💬 Comment
+              </label>
+              <div class="tile-body">
+                <label class="label" for="delayComment">Wait before (sec)</label>
+                <input class="input" type="number" id="delayComment" value="5" min="0">
+              </div>
+            </div>
+            <div class="action-tile" id="tile-share">
+              <label class="mb-3 flex cursor-pointer items-center gap-2.5 font-semibold text-slate-900 dark:text-white">
+                <input class="checkbox size-5" type="checkbox" id="actShare" onchange="syncTiles()"> ↗️ Share
+              </label>
+              <div class="tile-body space-y-3">
+                <div>
+                  <label class="label" for="delayShare">Wait before (sec)</label>
+                  <input class="input" type="number" id="delayShare" value="5" min="0">
+                </div>
+                <div>
+                  <label class="label" for="shareText">Share caption <span class="font-normal muted">(optional)</span></label>
+                  <input class="input" type="text" id="shareText" maxlength="1000">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Devices -->
+          <div class="mt-6 mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-200">Devices <span class="font-normal muted" id="deviceCount"></span></h3>
+            <div class="flex flex-wrap gap-1.5">
+              <button class="btn btn-secondary btn-sm" onclick="selectDevices('online')">Select online</button>
+              <button class="btn btn-secondary btn-sm" id="selectQtyBtn" onclick="selectDevices('qty')"></button>
+              <button class="btn btn-secondary btn-sm" onclick="selectDevices('none')">Clear</button>
+              <button class="btn btn-secondary btn-sm" id="fillBtn" onclick="fillComments()">✨ Fill comments from samples</button>
+            </div>
+          </div>
+          <div class="-mx-5 max-h-[28rem] overflow-auto border-y border-slate-200 dark:border-slate-800">
+            <table class="table">
+              <thead class="sticky top-0 z-10 bg-white dark:bg-slate-900">
+                <tr>
+                  <th class="w-10 !pl-5"><input class="checkbox" type="checkbox" id="headCheck" onchange="selectDevices(this.checked ? 'all' : 'none')"></th>
+                  <th class="min-w-40">Device</th>
+                  <th class="w-24">ADB</th>
+                  <th class="comment-col min-w-60 !pr-5">Comment</th>
+                </tr>
+              </thead>
+              <tbody id="deviceRows"></tbody>
+            </table>
+          </div>
+
+          <!-- Timing -->
+          <div class="mt-6 grid gap-6 md:grid-cols-2">
+            <div>
+              <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">Start</h3>
+              <div class="seg">
+                <label><input type="radio" name="startMode" value="now" checked onchange="syncTiming()"> When I start it</label>
+                <label><input type="radio" name="startMode" value="at" onchange="syncTiming()"> At a set time</label>
+              </div>
+              <div id="startAtWrap" class="mt-3 hidden"><input class="input sm:!w-64" type="datetime-local" id="startAt"></div>
+            </div>
+            <div>
+              <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">Gap between devices</h3>
+              <div class="seg">
+                <label><input type="radio" name="gapMode" value="delay" checked onchange="syncTiming()"> Random gap</label>
+                <label><input type="radio" name="gapMode" value="spread" onchange="syncTiming()"> Total duration</label>
+              </div>
+              <div id="gapDelayWrap" class="mt-3 flex gap-3">
+                <div class="w-28"><label class="label" for="gapMin">Min (sec)</label><input class="input" type="number" id="gapMin" value="30" min="0"></div>
+                <div class="w-28"><label class="label" for="gapMax">Max (sec)</label><input class="input" type="number" id="gapMax" value="60" min="0"></div>
+              </div>
+              <div id="gapSpreadWrap" class="mt-3 hidden w-56">
+                <label class="label" for="spreadMin">Finish within (minutes)</label>
+                <input class="input" type="number" id="spreadMin" value="30" min="1">
+              </div>
+            </div>
+          </div>
+
+          <!-- Message + actions -->
+          <div class="mt-6">
+            <label class="label" for="message">Message to the user <span class="font-normal muted">(sent with the proposal)</span></label>
+            <textarea class="input min-h-20" id="message" maxlength="2000" placeholder="e.g. We'll use 12 accounts and spread them over 30 minutes."></textarea>
+          </div>
+          <div class="alert mt-4" id="planAlert"></div>
+          <div class="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-5 dark:border-slate-800">
+            <button class="btn btn-primary" id="proposeBtn" onclick="propose()">📨 Send proposal</button>
+            <button class="btn btn-secondary" onclick="saveDraft()">💾 Save draft</button>
+            <span class="grow"></span>
+            <button class="btn btn-ghost text-rose-600 dark:text-rose-400" id="rejectBtn" onclick="openReject()">Reject request</button>
+          </div>
+        </section>
+
+        <!-- Read-only plan when it can't be edited -->
+        <section class="card hidden" id="readonlyCard">
+          <h2 class="card-title">📋 Plan</h2>
+          <div id="readonlyPlan" class="text-sm"></div>
+        </section>
+      </div>
+
+      <div class="space-y-5">
+        <!-- What the user sees -->
+        <section class="card hidden" id="previewCard">
+          <h2 class="card-title">👁️ What the user sees</h2>
+          <div id="preview" class="space-y-3 text-sm"></div>
+        </section>
+        <section class="card h-fit">
+          <h2 class="card-title">🕒 Timeline</h2>
+          <ol class="relative space-y-5 border-l border-slate-200 pl-5 dark:border-slate-800" id="timeline"></ol>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Reject -->
+<div class="modal-bg" id="rejectModal">
+  <div class="card w-full max-w-md shadow-2xl">
+    <div class="mb-1 flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Reject request</h2>
+      <button class="btn btn-ghost btn-icon" onclick="$('rejectModal').classList.remove('show')" aria-label="Close">✕</button>
+    </div>
+    <p class="mb-4 text-sm muted">The user sees this reason and gets an email.</p>
+    <div class="alert" id="rejectAlert"></div>
+    <textarea class="input min-h-24" id="rejectReason" maxlength="2000" placeholder="Reason"></textarea>
+    <button class="btn btn-danger mt-4 w-full" onclick="reject()">Reject</button>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script>
+const id = pathId();
+let c = null;
+let devices = [];       // [{ip, selected, comment}]
+let online = new Set();
+
+const EVENT_TEXT = {
+  submitted: 'Request submitted', proposed: 'Plan proposed', changes_requested: 'Changes requested',
+  user_approved: 'Plan approved', rejected: 'Request rejected', cancelled: 'Request cancelled',
+};
+const ACTIONS = ['like', 'comment', 'share'];
+const cap = a => a[0].toUpperCase() + a.slice(1);
+const num = (v, d = null) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
+
+function term(label, value) {
+  return `<div><dt class="text-xs font-medium uppercase tracking-wide muted">${label}</dt><dd class="mt-1 text-slate-800 dark:text-slate-200">${value}</dd></div>`;
+}
+
+function toLocalInput(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// ---------- plan form ----------
+
+function selectedActions() { return ACTIONS.filter(a => $('act' + cap(a)).checked); }
+
+function syncTiles() {
+  const acts = selectedActions();
+  ACTIONS.forEach(a => $('tile-' + a).classList.toggle('on', acts.includes(a)));
+  document.querySelectorAll('.comment-col').forEach(el => el.classList.toggle('col-dim', !acts.includes('comment')));
+  $('fillBtn').disabled = !acts.includes('comment');
+}
+
+function syncTiming() {
+  const at = document.querySelector('input[name=startMode]:checked').value === 'at';
+  $('startAtWrap').classList.toggle('hidden', !at);
+  const spread = document.querySelector('input[name=gapMode]:checked').value === 'spread';
+  $('gapDelayWrap').classList.toggle('hidden', spread);
+  $('gapDelayWrap').classList.toggle('flex', !spread);
+  $('gapSpreadWrap').classList.toggle('hidden', !spread);
+}
+
+function renderDevices() {
+  $('deviceRows').innerHTML = devices.map((d, i) => {
+    const on = online.has(d.ip);
+    return `<tr>
+      <td class="!pl-5"><input class="checkbox" type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateCount()"></td>
+      <td class="font-mono text-xs">${escapeHtml(d.ip)}</td>
+      <td><span class="dot ${on ? 'on' : 'off'}"></span><span class="${on ? 'status-online' : 'status-offline'}">${on ? 'online' : 'offline'}</span></td>
+      <td class="comment-col !pr-5"><input class="input !py-2" type="text" maxlength="1000" value="${escapeHtml(d.comment || '')}" placeholder="Comment for this device" oninput="devices[${i}].comment=this.value"></td>
+    </tr>`;
+  }).join('');
+  updateCount();
+  syncTiles();
+}
+
+function updateCount() {
+  const n = devices.filter(d => d.selected).length;
+  $('deviceCount').textContent = `(${n} of ${devices.length} selected)`;
+  $('headCheck').checked = devices.length > 0 && n === devices.length;
+}
+
+function selectDevices(mode) {
+  const qty = c.requested_quantity || 0;
+  let picked = 0;
+  devices.forEach(d => {
+    if (mode === 'all') d.selected = true;
+    else if (mode === 'none') d.selected = false;
+    else if (mode === 'online') d.selected = online.has(d.ip);
+    else if (mode === 'qty') { d.selected = online.has(d.ip) && picked < qty; if (d.selected) picked++; }
+  });
+  renderDevices();
+}
+
+/** Spread the user's sample comments over the selected devices that have no comment yet */
+function fillComments() {
+  const samples = c.sample_comments || [];
+  if (!samples.length) return toast('The user gave no sample comments');
+  const targets = devices.filter(d => d.selected);
+  if (!targets.length) return toast('Select devices first');
+  const overwrite = targets.some(d => (d.comment || '').trim()) &&
+    confirm('Some selected devices already have a comment. Replace them too?\n\nOK = replace all, Cancel = only fill empty ones');
+  let k = 0;
+  targets.forEach(d => {
+    if (overwrite || !(d.comment || '').trim()) d.comment = samples[k++ % samples.length];
+  });
+  renderDevices();
+  if (targets.length > samples.length) toast(`${samples.length} samples reused across ${targets.length} devices. Consider editing some so they aren't identical.`);
+}
+
+function readPlan() {
+  const actions = selectedActions();
+  const plan = {
+    actions,
+    devices: devices.filter(d => d.selected).map(d => ({device_ip: d.ip, comment: (d.comment || '').trim() || null})),
+    share_text: $('shareText').value.trim() || null,
+    action_delays: {like: num($('delayLike').value, 0), comment: num($('delayComment').value, 0), share: num($('delayShare').value, 0)},
+    device_delay_min: null, device_delay_max: null, spread_minutes: null, start_at: null,
+  };
+  if (document.querySelector('input[name=gapMode]:checked').value === 'spread') plan.spread_minutes = num($('spreadMin').value);
+  else { plan.device_delay_min = num($('gapMin').value); plan.device_delay_max = num($('gapMax').value); }
+  if (document.querySelector('input[name=startMode]:checked').value === 'at' && $('startAt').value) plan.start_at = $('startAt').value + ':00';
+  return plan;
+}
+
+function fillPlan(plan) {
+  const p = plan || {actions: c.requested_actions, devices: [], action_delays: {like: 0, comment: 5, share: 5}};
+  ACTIONS.forEach(a => $('act' + cap(a)).checked = (p.actions || []).includes(a));
+  const delays = p.action_delays || {};
+  $('delayLike').value = delays.like ?? 0;
+  $('delayComment').value = delays.comment ?? 5;
+  $('delayShare').value = delays.share ?? 5;
+  $('shareText').value = p.share_text || '';
+  const chosen = Object.fromEntries((p.devices || []).map(d => [d.device_ip, d.comment || '']));
+  devices.forEach(d => { d.selected = d.ip in chosen; d.comment = chosen[d.ip] || ''; });
+  // devices in the plan that are no longer configured still show, so nothing is lost silently
+  (p.devices || []).filter(d => !devices.some(x => x.ip === d.device_ip))
+    .forEach(d => devices.push({ip: d.device_ip, selected: true, comment: d.comment || ''}));
+  document.querySelector(`input[name=gapMode][value=${p.spread_minutes ? 'spread' : 'delay'}]`).checked = true;
+  if (p.spread_minutes) $('spreadMin').value = p.spread_minutes;
+  if (p.device_delay_min != null) $('gapMin').value = p.device_delay_min;
+  if (p.device_delay_max != null) $('gapMax').value = p.device_delay_max;
+  document.querySelector(`input[name=startMode][value=${p.start_at ? 'at' : 'now'}]`).checked = true;
+  $('startAt').value = toLocalInput(p.start_at);
+  $('message').value = c.admin_message || '';
+  renderDevices();
+  syncTiming();
+}
+
+// ---------- rendering ----------
+
+function summaryHtml(s) {
+  if (!s) return '<p class="muted">No proposal yet.</p>';
+  const spacing = s.spread_minutes ? `spread over ${s.spread_minutes} min` : `${s.gap_seconds_min}–${s.gap_seconds_max} s apart`;
+  return `
+    <div class="grid grid-cols-3 gap-2 text-center">
+      ${[['👍', 'Likes', s.likes], ['💬', 'Comments', s.comments], ['↗️', 'Shares', s.shares]].map(([i, l, n]) =>
+        `<div class="rounded-lg border border-slate-200 p-2 dark:border-slate-800 ${n ? '' : 'opacity-40'}"><div class="text-lg font-bold">${n}</div><div class="text-xs muted">${i} ${l}</div></div>`).join('')}
+    </div>
+    ${s.comment_texts.length ? `<ul class="space-y-1">${s.comment_texts.map(t => `<li class="rounded-md bg-slate-50 px-2.5 py-1.5 text-xs dark:bg-slate-800/60">💬 ${escapeHtml(t)}</li>`).join('')}</ul>` : ''}
+    ${s.share_text ? `<div class="rounded-md bg-slate-50 px-2.5 py-1.5 text-xs dark:bg-slate-800/60">↗️ ${escapeHtml(s.share_text)}</div>` : ''}
+    <div class="text-xs muted">Starts: ${s.start_at ? fmtDate(s.start_at) : 'when you start it'} · ${spacing} · about ${Math.max(1, Math.round(s.estimated_minutes))} min</div>`;
+}
+
+function render() {
+  document.title = `${c.title || 'Campaign #' + c.id} · Admin`;
+  $('title').textContent = c.title || `Campaign #${c.id}`;
+  $('badge').innerHTML = campaignBadge(c.status);
+  $('owner').innerHTML = c.user ? `From <b class="text-slate-700 dark:text-slate-200">${escapeHtml(c.user.name)}</b> · ${escapeHtml(c.user.email)}` : 'Owner deleted';
+  $('postLink').href = c.post_url;
+  $('postLink').textContent = c.post_url;
+
+  const banners = {
+    changes_requested: ['border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300',
+                        `✏️ <b>The user asked for changes:</b> ${escapeHtml(c.change_request_note || '')}`],
+    proposed: ['border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
+               '⏳ Waiting for the user to approve the plan. You can still revise it and send it again.'],
+    user_approved: ['border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300',
+                    '✅ The user approved this plan. Running campaigns from here comes in the next update; until then use the Automation page. Changing the plan now sends it back to the user for approval.'],
+    rejected: ['border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300',
+               `✕ Rejected: ${escapeHtml(c.reject_reason || '')}`],
+    cancelled: ['border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300',
+                'The user cancelled this request.'],
+  };
+  const b = banners[c.status];
+  $('banner').classList.toggle('hidden', !b);
+  if (b) { $('banner').className = `mb-5 rounded-2xl border p-4 text-sm ${b[0]}`; $('banner').innerHTML = b[1]; }
+
+  $('request').innerHTML =
+    term('Wants', actionChips(c.requested_actions)) +
+    term('Accounts', c.requested_quantity || '<span class="muted">not given</span>') +
+    (c.preferred_time ? term('Preferred time', fmtDate(c.preferred_time)) : '') +
+    term('Submitted', fmtDate(c.created_at)) +
+    (c.sample_comments.length ? `<div class="sm:col-span-2">${term('Sample comments', `<ul class="list-disc space-y-1 pl-5">${c.sample_comments.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`)}</div>` : '') +
+    (c.user_note ? `<div class="sm:col-span-2">${term('Notes', escapeHtml(c.user_note))}</div>` : '');
+
+  $('planCard').classList.toggle('hidden', !c.can_plan);
+  $('readonlyCard').classList.toggle('hidden', c.can_plan || !c.proposed_plan);
+  if (!c.can_plan && c.proposed_plan) $('readonlyPlan').innerHTML = summaryHtml(c.proposal);
+  $('draftNote').classList.toggle('hidden', !c.plan_differs_from_proposal);
+  $('proposeBtn').textContent = c.proposed_plan ? '📨 Send updated proposal' : '📨 Send proposal';
+  $('rejectBtn').classList.toggle('hidden', !c.can_reject);
+  $('selectQtyBtn').classList.toggle('hidden', !c.requested_quantity);
+  $('selectQtyBtn').textContent = `Select ${c.requested_quantity || 0} online`;
+
+  $('previewCard').classList.toggle('hidden', !c.proposal);
+  $('preview').innerHTML = c.proposal ? summaryHtml(c.proposal) + (c.admin_message ? `<div class="rounded-md bg-brand-50 px-2.5 py-2 text-xs dark:bg-brand-500/10">💬 ${escapeHtml(c.admin_message)}</div>` : '') : '';
+
+  $('timeline').innerHTML = c.timeline.slice().reverse().map(e => `
+    <li class="relative">
+      <span class="absolute -left-[27px] top-1 size-3 rounded-full border-2 border-white bg-brand-500 dark:border-slate-900"></span>
+      <div class="text-sm font-semibold text-slate-900 dark:text-white">${EVENT_TEXT[e.status] || escapeHtml(e.status)}</div>
+      <div class="text-xs muted">${escapeHtml(e.by)} · <span title="${escapeHtml(fmtDate(e.at))}">${timeAgo(e.at)}</span></div>
+      ${e.note ? `<div class="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">${escapeHtml(e.note)}</div>` : ''}
+    </li>`).join('');
+}
+
+// ---------- actions ----------
+
+async function saveDraft(quiet) {
+  hideAlert('planAlert');
+  try {
+    c = await api(`/api/admin/campaigns/${id}/plan`, {method: 'PUT', json: readPlan()});
+    render();
+    if (!quiet) toast('💾 Draft saved (the user does not see it yet)');
+    return true;
+  } catch (e) {
+    showAlert('planAlert', e.message);
+    return false;
+  }
+}
+
+async function propose() {
+  if (c.status === 'user_approved' && !confirm('The user already approved the current plan. Sending a new one means they must approve again. Continue?')) return;
+  if (!await saveDraft(true)) return;
+  try {
+    c = await api(`/api/admin/campaigns/${id}/propose`, {json: {message: $('message').value.trim() || null}});
+    render();
+    toast('📨 Proposal sent to the user');
+  } catch (e) { showAlert('planAlert', e.message); }
+}
+
+function openReject() {
+  hideAlert('rejectAlert');
+  $('rejectReason').value = '';
+  $('rejectModal').classList.add('show');
+  $('rejectReason').focus();
+}
+
+async function reject() {
+  const reason = $('rejectReason').value.trim();
+  if (!reason) return showAlert('rejectAlert', 'Give a reason');
+  try {
+    c = await api(`/api/admin/campaigns/${id}/reject`, {json: {reason}});
+    $('rejectModal').classList.remove('show');
+    render();
+    toast('Request rejected');
+  } catch (e) { showAlert('rejectAlert', e.message); }
+}
+
+(async () => {
+  try { await initPage(); } catch (e) { return; }
+  try {
+    c = await api(`/api/admin/campaigns/${id}`);
+  } catch (e) {
+    $('notFound').classList.remove('hidden');
+    return;
+  }
+  $('content').classList.remove('hidden');
+  try {
+    const [cfg, adb] = await Promise.all([api('/api/admin/config'), api('/api/admin/adb/devices').catch(() => ({devices: []}))]);
+    devices = (cfg.devices || []).map(ip => ({ip, selected: false, comment: ''}));
+    online = new Set((adb.devices || []).filter(d => d.state === 'online').map(d => d.serial));
+  } catch (e) { toast('Could not load devices: ' + e.message); }
+  render();
+  fillPlan(c.plan);
+})();
+</script>
+</body>
+</html>

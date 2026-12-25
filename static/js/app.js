@@ -87,6 +87,20 @@ async function logout() {
   location.href = '/login';
 }
 
+/** A nav link is active for its own page and its sub-pages (longest matching link wins) */
+function isActiveLink(href, here, links) {
+  const matches = l => here === l || here.startsWith(l + '/');
+  if (!matches(href)) return false;
+  return !links.some(o => o.href.length > href.length && matches(o.href));
+}
+
+function setNavCount(id, n) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = n;
+  el.style.display = n ? 'inline' : 'none';
+}
+
 /** Render the top bar. links: [{href, label, id?}] */
 function renderTopbar(me, links) {
   const bar = document.createElement('header');
@@ -99,7 +113,7 @@ function renderTopbar(me, links) {
         <span class="logo">📱</span><span>FB Automation</span>
       </a>
       <nav class="flex flex-wrap gap-1">
-        ${links.map(l => `<a href="${l.href}" class="nav-link ${here === l.href ? 'active' : ''}">${escapeHtml(l.label)}${l.id ? `<span class="nav-count" id="${l.id}" style="display:none"></span>` : ''}</a>`).join('')}
+        ${links.map(l => `<a href="${l.href}" class="nav-link ${isActiveLink(l.href, here, links) ? 'active' : ''}">${escapeHtml(l.label)}${l.id ? `<span class="nav-count" id="${l.id}" style="display:none"></span>` : ''}</a>`).join('')}
       </nav>
       <div class="ml-auto flex items-center gap-1.5">
         ${themeButtonHtml()}
@@ -117,11 +131,12 @@ function renderTopbar(me, links) {
 }
 
 const ADMIN_LINKS = [
+  {href: '/admin/campaigns', label: '📋 Campaigns', id: 'navCampaigns'},
   {href: '/admin', label: '🤖 Automation'},
   {href: '/admin/users', label: '👥 Users', id: 'navPending'},
 ];
 const USER_LINKS = [
-  {href: '/app', label: '🏠 Home'},
+  {href: '/app', label: '📋 My campaigns'},
 ];
 
 /** Load the logged-in user and draw the top bar for their role */
@@ -129,12 +144,50 @@ async function initPage() {
   const me = await api('/auth/me');
   renderTopbar(me, me.role === 'admin' ? ADMIN_LINKS : USER_LINKS);
   if (me.role === 'admin') {
-    api('/api/admin/users?status_filter=pending').then(res => {
-      const el = $('navPending');
-      if (el && res.counts.pending) { el.textContent = res.counts.pending; el.style.display = 'inline'; }
-    }).catch(() => {});
+    api('/api/admin/users?status_filter=pending').then(res => setNavCount('navPending', res.counts.pending)).catch(() => {});
+    api('/api/admin/campaigns?status_filter=attention').then(res => setNavCount('navCampaigns', res.needs_attention)).catch(() => {});
   }
   return me;
+}
+
+// Campaign status -> [badge class, label for admins, label for the owner]
+const CAMPAIGN_STATUS = {
+  submitted: ['badge-blue', 'New request', 'Waiting for a plan'],
+  proposed: ['badge-amber', 'Plan sent', 'Needs your approval'],
+  changes_requested: ['badge-red', 'Changes requested', 'Changes requested'],
+  user_approved: ['badge-green', 'Approved', 'Approved'],
+  rejected: ['badge-muted', 'Rejected', 'Declined'],
+  cancelled: ['badge-muted', 'Cancelled', 'Cancelled'],
+};
+
+function campaignBadge(status, forOwner = false) {
+  const [cls, adminLabel, ownerLabel] = CAMPAIGN_STATUS[status] || ['badge-muted', status, status];
+  return `<span class="badge ${cls}">${escapeHtml(forOwner ? ownerLabel : adminLabel)}</span>`;
+}
+
+const ACTION_ICONS = {like: '👍 Like', comment: '💬 Comment', share: '↗️ Share'};
+
+function actionChips(actions) {
+  return (actions || []).map(a => `<span class="badge badge-muted">${ACTION_ICONS[a] || escapeHtml(a)}</span>`).join(' ');
+}
+
+/** "in 5 min", "3 h ago" ... */
+function timeAgo(s) {
+  const d = new Date(s);
+  if (isNaN(d)) return '';
+  const sec = Math.round((Date.now() - d) / 1000);
+  // the database clock can be a little ahead of the browser's
+  if (sec > -120 && sec < 45) return 'just now';
+  const abs = Math.abs(sec);
+  const [n, unit] = abs < 60 ? [abs, 's'] : abs < 3600 ? [Math.round(abs / 60), 'min'] :
+                    abs < 86400 ? [Math.round(abs / 3600), 'h'] : [Math.round(abs / 86400), 'd'];
+  return sec >= 0 ? `${n} ${unit} ago` : `in ${n} ${unit}`;
+}
+
+/** Path id for pages like /app/campaigns/12 */
+function pathId() {
+  const m = location.pathname.match(/\/campaigns\/(\d+)/);
+  return m ? parseInt(m[1], 10) : null;
 }
 
 function fmtDate(s) {
