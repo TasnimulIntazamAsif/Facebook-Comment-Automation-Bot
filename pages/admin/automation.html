@@ -4,324 +4,167 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>অটোমেশন · Admin</title>
-<link rel="stylesheet" href="/static/css/app.css">
-<style>
-  :root {
-    --bg: #0f1220;
-    --card: #171b2e;
-    --card2: #1d2238;
-    --border: #2a3152;
-    --text: #e8eaf6;
-    --muted: #8b91b5;
-    --accent: #6366f1;
-    --accent2: #8b5cf6;
-    --green: #22c55e;
-    --red: #ef4444;
-    --amber: #f59e0b;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: "Segoe UI", "Noto Sans Bengali", sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    min-height: 100vh;
-    padding: 0;
-  }
-  .wrap { max-width: 1150px; margin: 0 auto; padding: 24px 16px 60px; }
-  h1 {
-    font-size: 1.5rem;
-    font-weight: 700;
-    display: flex; align-items: center; gap: 10px;
-    margin-bottom: 4px;
-  }
-  h1 .logo {
-    width: 36px; height: 36px; border-radius: 10px;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    display: inline-flex; align-items: center; justify-content: center;
-    font-size: 1.1rem;
-  }
-  .sub { color: var(--muted); font-size: .85rem; margin-bottom: 20px; }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
-    margin-bottom: 18px;
-  }
-  .card h2 {
-    font-size: .95rem;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-    color: var(--muted);
-    margin-bottom: 12px;
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  label { font-size: .82rem; color: var(--muted); display: block; margin-bottom: 6px; }
-  input[type=text], input[type=number], textarea {
-    width: 100%;
-    background: var(--card2);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 8px;
-    padding: 10px 12px;
-    font-size: .9rem;
-    font-family: inherit;
-  }
-  input:focus, textarea:focus { outline: none; border-color: var(--accent); }
-  textarea { resize: vertical; min-height: 38px; }
-  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
-  .grow { flex: 1; min-width: 200px; }
-  .btn {
-    border: none; cursor: pointer;
-    border-radius: 8px;
-    padding: 10px 16px;
-    font-size: .88rem; font-weight: 600;
-    font-family: inherit;
-    transition: filter .15s, transform .05s;
-  }
-  .btn:hover { filter: brightness(1.12); }
-  .btn:active { transform: scale(.98); }
-  .btn:disabled { opacity: .5; cursor: not-allowed; }
-  .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
-  .btn-danger { background: #7f1d1d; color: #fecaca; }
-  .btn-ghost { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
-  .btn-sm { padding: 6px 12px; font-size: .8rem; }
-  .device-table { width: 100%; border-collapse: collapse; }
-  .device-table th {
-    text-align: left; font-size: .75rem; color: var(--muted);
-    text-transform: uppercase; letter-spacing: .05em;
-    padding: 6px 8px; border-bottom: 1px solid var(--border);
-  }
-  .device-table td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  .device-table input[type=text] { min-width: 120px; }
-  .dot {
-    display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-    margin-right: 6px; vertical-align: middle;
-  }
-  .dot.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
-  .dot.off { background: #555; }
-  .status-online { color: var(--green); font-size: .78rem; }
-  .status-offline { color: var(--muted); font-size: .78rem; }
-  .badge {
-    display: inline-block; padding: 3px 10px; border-radius: 20px;
-    font-size: .75rem; font-weight: 700;
-  }
-  .badge-success { background: rgba(34,197,94,.15); color: var(--green); }
-  .badge-failed { background: rgba(239,68,68,.15); color: var(--red); }
-  .badge-processing { background: rgba(245,158,11,.15); color: var(--amber); }
-  .badge-pending { background: rgba(139,145,181,.15); color: var(--muted); }
-  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-  .stat {
-    display: flex; gap: 14px; flex-wrap: wrap;
-    padding: 12px 0; align-items: center;
-  }
-  .stat .pill {
-    background: var(--card2); border: 1px solid var(--border);
-    padding: 8px 14px; border-radius: 10px; font-size: .85rem;
-  }
-  .stat .pill b { font-size: 1.1rem; }
-  .progress {
-    height: 8px; background: var(--card2); border-radius: 6px;
-    overflow: hidden; margin: 8px 0 14px;
-  }
-  .progress > div {
-    height: 100%; width: 0%;
-    background: linear-gradient(90deg, var(--accent), var(--accent2));
-    transition: width .5s;
-  }
-  .toast {
-    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-    background: var(--card2); border: 1px solid var(--accent);
-    padding: 12px 20px; border-radius: 10px; font-size: .9rem;
-    box-shadow: 0 8px 30px rgba(0,0,0,.5);
-    opacity: 0; pointer-events: none; transition: opacity .3s;
-    max-width: 90vw; z-index: 50;
-  }
-  .toast.show { opacity: 1; }
-  .res-table td { font-size: .85rem; }
-  .res-table .ip { font-family: Consolas, monospace; color: var(--muted); }
-  .empty { color: var(--muted); font-size: .85rem; padding: 10px 0; text-align: center; }
-  .spin {
-    display: inline-block; width: 14px; height: 14px;
-    border: 2px solid rgba(255,255,255,.3); border-top-color: #fff;
-    border-radius: 50%; animation: sp .8s linear infinite; vertical-align: middle;
-  }
-  @keyframes sp { to { transform: rotate(360deg); } }
-  .del-btn { background: none; border: none; color: var(--red); cursor: pointer; font-size: 1rem; padding: 4px 8px; }
-  .del-btn:hover { color: #fca5a5; }
-  .actions-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-  .action-tile {
-    background: var(--card2); border: 1px solid var(--border); border-radius: 12px;
-    padding: 14px; transition: border-color .15s, opacity .15s;
-  }
-  .action-tile.on { border-color: var(--accent); }
-  .action-tile:not(.on) .tile-body { opacity: .45; }
-  .action-tile .tile-head {
-    display: flex; align-items: center; gap: 10px; cursor: pointer;
-    font-weight: 700; font-size: 1rem; margin-bottom: 10px;
-  }
-  .action-tile .tile-head input { width: 18px; height: 18px; accent-color: var(--accent); }
-  .tile-body label { margin-top: 6px; }
-  .hint { color: var(--muted); font-size: .78rem; margin-top: 6px; line-height: 1.4; }
-  .seg { display: inline-flex; background: var(--card2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  .seg label {
-    margin: 0; padding: 8px 14px; cursor: pointer; font-size: .85rem; color: var(--muted);
-    display: flex; align-items: center; gap: 6px;
-  }
-  .seg input { display: none; }
-  .seg label:has(input:checked) { background: var(--accent); color: #fff; }
-  .timer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 14px; }
-  .timer-grid h3 { font-size: .85rem; margin-bottom: 8px; }
-  input[type=datetime-local] {
-    background: var(--card2); border: 1px solid var(--border); color: var(--text);
-    border-radius: 8px; padding: 9px 12px; font-family: inherit; color-scheme: dark;
-  }
-  .col-dim { opacity: .35; }
-  .badge-skipped { background: rgba(139,145,181,.1); color: var(--muted); }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
-<div class="wrap">
-  <h1><span class="logo">📱</span> Facebook Automation</h1>
-  <div class="sub">ডিভাইস-wise লাইক, কমেন্ট ও শেয়ার কন্ট্রোল প্যানেল</div>
-
-  <!-- Post URL -->
-  <div class="card">
-    <h2>🔗 পোস্ট URL</h2>
-    <input type="text" id="postUrl" placeholder="https://www.facebook.com/share/p/...">
+<main class="mx-auto max-w-6xl space-y-5 px-4 py-8">
+  <div>
+    <h1 class="page-title">🤖 অটোমেশন</h1>
+    <p class="page-sub">ডিভাইস-wise লাইক, কমেন্ট ও শেয়ার কন্ট্রোল প্যানেল</p>
   </div>
 
+  <!-- Post URL -->
+  <section class="card">
+    <h2 class="card-title">🔗 পোস্ট URL</h2>
+    <input class="input" type="text" id="postUrl" placeholder="https://www.facebook.com/share/p/...">
+  </section>
+
   <!-- Actions -->
-  <div class="card">
-    <h2>✅ কী কী করবে</h2>
-    <div class="actions-grid">
+  <section class="card">
+    <h2 class="card-title">✅ কী কী করবে</h2>
+    <div class="grid gap-3 md:grid-cols-3">
       <div class="action-tile" id="tile-like">
-        <label class="tile-head"><input type="checkbox" id="actLike" onchange="syncActions()"> 👍 লাইক</label>
+        <label class="mb-3 flex cursor-pointer items-center gap-2.5 text-base font-semibold text-slate-900 dark:text-white">
+          <input class="checkbox size-5" type="checkbox" id="actLike" onchange="syncActions()"> 👍 লাইক
+        </label>
         <div class="tile-body">
-          <label>শুরুর আগে অপেক্ষা (sec)</label>
-          <input type="number" id="delayLike" value="0" min="0">
+          <label class="label" for="delayLike">শুরুর আগে অপেক্ষা (sec)</label>
+          <input class="input" type="number" id="delayLike" value="0" min="0">
         </div>
       </div>
       <div class="action-tile" id="tile-comment">
-        <label class="tile-head"><input type="checkbox" id="actComment" checked onchange="syncActions()"> 💬 কমেন্ট</label>
+        <label class="mb-3 flex cursor-pointer items-center gap-2.5 text-base font-semibold text-slate-900 dark:text-white">
+          <input class="checkbox size-5" type="checkbox" id="actComment" checked onchange="syncActions()"> 💬 কমেন্ট
+        </label>
         <div class="tile-body">
-          <label>আগের কাজের পর অপেক্ষা (sec)</label>
-          <input type="number" id="delayComment" value="5" min="0">
-          <div class="hint">কমেন্ট টেক্সট নিচের ডিভাইস টেবিলে প্রতিটা ডিভাইসের জন্য লিখুন</div>
+          <label class="label" for="delayComment">আগের কাজের পর অপেক্ষা (sec)</label>
+          <input class="input" type="number" id="delayComment" value="5" min="0">
+          <p class="hint">কমেন্ট টেক্সট নিচের ডিভাইস টেবিলে প্রতিটা ডিভাইসের জন্য লিখুন</p>
         </div>
       </div>
       <div class="action-tile" id="tile-share">
-        <label class="tile-head"><input type="checkbox" id="actShare" onchange="syncActions()"> ↗️ শেয়ার (নিজের প্রোফাইলে)</label>
-        <div class="tile-body">
-          <label>আগের কাজের পর অপেক্ষা (sec)</label>
-          <input type="number" id="delayShare" value="5" min="0">
-          <label>শেয়ারের সাথে লেখা (optional, বাংলা বা English)</label>
-          <input type="text" id="shareText" placeholder="যেমন: Check this out!">
+        <label class="mb-3 flex cursor-pointer items-center gap-2.5 text-base font-semibold text-slate-900 dark:text-white">
+          <input class="checkbox size-5" type="checkbox" id="actShare" onchange="syncActions()"> ↗️ শেয়ার <span class="text-xs font-normal muted">(নিজের প্রোফাইলে)</span>
+        </label>
+        <div class="tile-body space-y-3">
+          <div>
+            <label class="label" for="delayShare">আগের কাজের পর অপেক্ষা (sec)</label>
+            <input class="input" type="number" id="delayShare" value="5" min="0">
+          </div>
+          <div>
+            <label class="label" for="shareText">শেয়ারের সাথে লেখা <span class="font-normal muted">(optional)</span></label>
+            <input class="input" type="text" id="shareText" placeholder="যেমন: Check this out!">
+          </div>
         </div>
       </div>
     </div>
-    <div class="hint">প্রতিটা ডিভাইসে ক্রম: লাইক → কমেন্ট → শেয়ার। যেগুলো সিলেক্ট করবেন শুধু সেগুলোই হবে — একটা, দুইটা বা তিনটাই একসাথে।</div>
-  </div>
+    <p class="hint mt-3">প্রতিটা ডিভাইসে ক্রম: লাইক → কমেন্ট → শেয়ার। যেগুলো সিলেক্ট করবেন শুধু সেগুলোই হবে — একটা, দুইটা বা তিনটাই একসাথে।</p>
+  </section>
 
   <!-- Device config -->
-  <div class="card">
-    <h2>🖥️ ডিভাইস কনফিগ
-      <span style="display:flex; gap:8px;">
-        <button class="btn btn-ghost btn-sm" id="selToggleBtn" onclick="toggleSelectAll()">☑ সব সিলেক্ট</button>
-        <button class="btn btn-ghost btn-sm" onclick="refreshAdb()">↻ ADB Refresh</button>
-        <button class="btn btn-ghost btn-sm" onclick="checkFbLogin()">🔐 FB Login Check</button>
-        <button class="btn btn-ghost btn-sm" id="kbBtn" onclick="checkKeyboard()">⌨️ বাংলা কীবোর্ড</button>
-        <button class="btn btn-ghost btn-sm" onclick="addMissingOnline()">+ Online গুলো যোগ করো</button>
-        <button class="btn btn-ghost btn-sm" onclick="addDeviceRow()">+ ডিভাইস</button>
+  <section class="card">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <h2 class="card-title !mb-0">🖥️ ডিভাইস কনফিগ</h2>
+      <div class="flex flex-wrap gap-1.5">
+        <button class="btn btn-secondary btn-sm" id="selToggleBtn" onclick="toggleSelectAll()">☑ সব সিলেক্ট</button>
+        <button class="btn btn-secondary btn-sm" onclick="refreshAdb()">↻ ADB Refresh</button>
+        <button class="btn btn-secondary btn-sm" onclick="checkFbLogin()">🔐 FB Login Check</button>
+        <button class="btn btn-secondary btn-sm" id="kbBtn" onclick="checkKeyboard()">⌨️ বাংলা কীবোর্ড</button>
+        <button class="btn btn-secondary btn-sm" onclick="addMissingOnline()">+ Online গুলো যোগ করো</button>
+        <button class="btn btn-secondary btn-sm" onclick="addDeviceRow()">+ ডিভাইস</button>
         <button class="btn btn-primary btn-sm" onclick="saveDevices()">💾 Save Config</button>
-      </span>
-    </h2>
-    <div style="overflow-x:auto;">
-      <table class="device-table">
+      </div>
+    </div>
+    <div class="-mx-5 overflow-x-auto">
+      <table class="table">
         <thead>
           <tr>
-            <th style="width:34px;"><input type="checkbox" id="headCheck" onchange="toggleAllFromHeader(this.checked)"></th>
-            <th style="width:34px;">#</th>
-            <th>Device IP (serial)</th>
-            <th style="width:110px;">Name</th>
-            <th style="width:90px;">ADB</th>
-            <th style="min-width:240px;" class="comment-col">Comment Text</th>
-            <th style="width:40px;"></th>
+            <th class="w-10 !pl-5"><input class="checkbox" type="checkbox" id="headCheck" onchange="toggleAllFromHeader(this.checked)"></th>
+            <th class="w-10">#</th>
+            <th class="min-w-44">Device IP (serial)</th>
+            <th class="w-32">Name</th>
+            <th class="w-32">ADB</th>
+            <th class="comment-col min-w-60">Comment Text</th>
+            <th class="w-12 !pr-5"></th>
           </tr>
         </thead>
         <tbody id="deviceRows"></tbody>
       </table>
     </div>
-    <div class="empty" id="deviceEmpty" style="display:none;">কোনো ডিভাইস নেই — "+ ডিভাইস" চেপে add করুন বা "Online গুলো যোগ করো" চাপুন</div>
-  </div>
+    <div class="py-8 text-center text-sm muted" id="deviceEmpty" style="display:none;">কোনো ডিভাইস নেই — "+ ডিভাইস" চেপে add করুন বা "Online গুলো যোগ করো" চাপুন</div>
+  </section>
 
   <!-- Timer / run settings -->
-  <div class="card">
-    <h2>⏱️ টাইমার ও রান সেটিংস</h2>
-    <div class="timer-grid">
+  <section class="card">
+    <h2 class="card-title">⏱️ টাইমার ও রান সেটিংস</h2>
+    <div class="mb-5 grid gap-6 md:grid-cols-2">
       <div>
-        <h3>কখন শুরু হবে</h3>
+        <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">কখন শুরু হবে</h3>
         <div class="seg">
           <label><input type="radio" name="startMode" value="now" checked onchange="syncTimer()"> এখনই</label>
           <label><input type="radio" name="startMode" value="at" onchange="syncTimer()"> নির্দিষ্ট সময়ে</label>
         </div>
-        <div id="startAtWrap" style="display:none; margin-top:10px;">
-          <input type="datetime-local" id="startAt">
+        <div id="startAtWrap" class="mt-3" style="display:none;">
+          <input class="input sm:!w-64" type="datetime-local" id="startAt">
         </div>
       </div>
       <div>
-        <h3>এক ডিভাইস থেকে পরের ডিভাইসে বিরতি</h3>
+        <h3 class="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">এক ডিভাইস থেকে পরের ডিভাইসে বিরতি</h3>
         <div class="seg">
           <label><input type="radio" name="gapMode" value="delay" checked onchange="syncTimer()"> র‍্যান্ডম বিরতি</label>
           <label><input type="radio" name="gapMode" value="spread" onchange="syncTimer()"> মোট ডিউরেশন</label>
         </div>
-        <div id="gapDelayWrap" class="row" style="margin-top:10px;">
-          <div style="width:130px;">
-            <label>Min (sec)</label>
-            <input type="number" id="delayMin" value="30" min="0">
+        <div id="gapDelayWrap" class="mt-3 flex gap-3">
+          <div class="w-32">
+            <label class="label" for="delayMin">Min (sec)</label>
+            <input class="input" type="number" id="delayMin" value="30" min="0">
           </div>
-          <div style="width:130px;">
-            <label>Max (sec)</label>
-            <input type="number" id="delayMax" value="60" min="0">
+          <div class="w-32">
+            <label class="label" for="delayMax">Max (sec)</label>
+            <input class="input" type="number" id="delayMax" value="60" min="0">
           </div>
         </div>
-        <div id="gapSpreadWrap" style="display:none; margin-top:10px;">
-          <div style="width:200px;">
-            <label>সব ডিভাইস শেষ করবে (মিনিটে)</label>
-            <input type="number" id="spreadMin" value="30" min="1">
+        <div id="gapSpreadWrap" class="mt-3" style="display:none;">
+          <div class="w-56">
+            <label class="label" for="spreadMin">সব ডিভাইস শেষ করবে (মিনিটে)</label>
+            <input class="input" type="number" id="spreadMin" value="30" min="1">
           </div>
-          <div class="hint" id="spreadHint"></div>
+          <p class="hint" id="spreadHint"></p>
         </div>
       </div>
     </div>
-    <div class="row">
-      <div class="grow hint" id="planHint"></div>
+    <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+      <p class="grow text-sm font-medium text-slate-600 dark:text-slate-300" id="planHint"></p>
       <button class="btn btn-primary" id="startBtn" onclick="startPosting()">🚀 শুরু করুন</button>
       <button class="btn btn-danger" id="stopBtn" onclick="stopAutomation()" disabled>⏹ Stop</button>
     </div>
-    <div class="stat" id="statPanel" style="display:none;">
+    <div class="mt-4 flex flex-wrap items-center gap-2.5" id="statPanel" style="display:none;">
       <span class="pill">Status: <b id="runState">-</b></span>
-      <span class="pill">সফল: <b id="statOk" style="color:var(--green)">0</b></span>
-      <span class="pill">ফেল: <b id="statFail" style="color:var(--red)">0</b></span>
+      <span class="pill">সফল: <b id="statOk" class="text-emerald-600 dark:text-emerald-400">0</b></span>
+      <span class="pill">ফেল: <b id="statFail" class="text-rose-600 dark:text-rose-400">0</b></span>
       <span class="pill">বাকি: <b id="statLeft">0</b></span>
     </div>
     <div class="progress" id="progWrap" style="display:none;"><div id="progBar"></div></div>
-  </div>
+  </section>
 
   <!-- Results -->
-  <div class="card">
-    <h2>📋 রেজাল্ট (সর্বশেষ রান)</h2>
-    <div style="overflow-x:auto;">
-      <table class="device-table res-table">
+  <section class="card">
+    <h2 class="card-title">📋 রেজাল্ট (সর্বশেষ রান)</h2>
+    <div class="-mx-5 overflow-x-auto">
+      <table class="table">
         <thead>
-          <tr><th>Device</th><th>👍 Like</th><th>💬 Comment</th><th>↗️ Share</th><th>Error</th></tr>
+          <tr><th class="!pl-5">Device</th><th>👍 Like</th><th>💬 Comment</th><th>↗️ Share</th><th class="!pr-5">Error</th></tr>
         </thead>
         <tbody id="resultRows"></tbody>
       </table>
     </div>
-    <div class="empty" id="resultEmpty">এখনো কোনো রান হয়নি।</div>
-  </div>
-</div>
+    <div class="py-8 text-center text-sm muted" id="resultEmpty">এখনো কোনো রান হয়নি।</div>
+  </section>
+</main>
 
 <div class="toast" id="toast"></div>
 
@@ -339,21 +182,21 @@ function renderDevices() {
     const online = adbOnline.has(d.serial.trim());
     const fb = d.fbState || '';
     const fbBadge = fb === 'ok' ? '<span class="status-online">FB OK</span>'
-                  : fb === 'logged_out' ? '<span class="status-offline" style="color:var(--red)">FB logged out</span>'
+                  : fb === 'logged_out' ? '<span class="text-xs font-medium text-rose-600 dark:text-rose-400">FB logged out</span>'
                   : fb === 'unknown' ? '<span class="status-offline">FB ?</span>'
-                  : fb === 'error' ? '<span class="status-offline" style="color:var(--red)">error</span>'
+                  : fb === 'error' ? '<span class="text-xs font-medium text-rose-600 dark:text-rose-400">error</span>'
                   : '';
     const kbBadge = d.kb === true ? '<span class="status-online">বাংলা ✓</span>'
-                  : d.kb === false ? '<span class="status-offline" style="color:var(--amber)">বাংলা ✗</span>'
+                  : d.kb === false ? '<span class="text-xs font-medium text-amber-600 dark:text-amber-400">বাংলা ✗</span>'
                   : '';
     tr.innerHTML = `
-      <td><input type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateHeadCheck()"></td>
-      <td>${i + 1}</td>
-      <td><input type="text" value="${escapeHtml(d.serial)}" onchange="devices[${i}].serial=this.value"></td>
-      <td><input type="text" value="${escapeHtml(d.name)}" placeholder="(optional)" onchange="devices[${i}].name=this.value"></td>
-      <td><span class="dot ${online ? 'on' : 'off'}"></span><span class="${online ? 'status-online' : 'status-offline'}">${online ? 'online' : 'offline'}</span>${fbBadge ? '<br>' + fbBadge : ''}${kbBadge ? '<br>' + kbBadge : ''}</td>
-      <td class="comment-col"><textarea rows="2" placeholder="এই ডিভাইসের কমেন্ট লিখুন (বাংলা বা English)..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
-      <td><button class="del-btn" title="ডিভাইস মুছুন" onclick="devices.splice(${i},1);renderDevices()">✕</button></td>`;
+      <td class="!pl-5"><input class="checkbox" type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateHeadCheck()"></td>
+      <td class="muted">${i + 1}</td>
+      <td><input class="input font-mono !py-2 text-xs" type="text" value="${escapeHtml(d.serial)}" onchange="devices[${i}].serial=this.value"></td>
+      <td><input class="input !py-2" type="text" value="${escapeHtml(d.name)}" placeholder="(optional)" onchange="devices[${i}].name=this.value"></td>
+      <td class="whitespace-nowrap leading-relaxed"><span class="dot ${online ? 'on' : 'off'}"></span><span class="${online ? 'status-online' : 'status-offline'}">${online ? 'online' : 'offline'}</span>${fbBadge ? '<br>' + fbBadge : ''}${kbBadge ? '<br>' + kbBadge : ''}</td>
+      <td class="comment-col"><textarea class="input min-h-10 resize-y !py-2" rows="2" placeholder="এই ডিভাইসের কমেন্ট লিখুন (বাংলা বা English)..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
+      <td class="!pr-5"><button class="del-btn" title="ডিভাইস মুছুন" onclick="devices.splice(${i},1);renderDevices()">✕</button></td>`;
     tb.appendChild(tr);
   });
   $('deviceEmpty').style.display = devices.length ? 'none' : 'block';
@@ -647,7 +490,7 @@ async function pollStatus(runId) {
 }
 
 function badge(r) {
-  if (!r) return '<span style="color:var(--muted)">—</span>';
+  if (!r) return '<span class="muted">—</span>';
   const cls = {success: 'badge-success', failed: 'badge-failed', processing: 'badge-processing', skipped: 'badge-skipped'}[r.status] || 'badge-pending';
   const note = r.error_message ? ` title="${escapeHtml(r.error_message)}"` : '';
   return `<span class="badge ${cls}"${note}>${STATUS_TEXT[r.status] || escapeHtml(r.status)}</span>`;
@@ -667,11 +510,11 @@ function renderResults(rows) {
     const commentTitle = a.comment && a.comment.text ? ` title="${escapeHtml(a.comment.text)}"` : '';
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td class="ip">${escapeHtml(ip)}</td>
+      <td class="!pl-5 font-mono text-xs muted">${escapeHtml(ip)}</td>
       <td>${badge(a.like)}</td>
       <td${commentTitle}>${badge(a.comment)}</td>
       <td>${badge(a.share)}</td>
-      <td style="color:var(--red)">${escapeHtml(errors)}</td>`;
+      <td class="!pr-5 text-xs text-rose-600 dark:text-rose-400">${escapeHtml(errors)}</td>`;
     tb.appendChild(tr);
   }
 }

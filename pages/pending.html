@@ -4,28 +4,41 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>অ্যাপ্রুভালের অপেক্ষায় · FB Automation</title>
-<link rel="stylesheet" href="/static/css/app.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
-<div class="auth-page">
-  <div class="card auth-card" style="text-align:center;">
-    <div class="brand"><span class="logo">📱</span> FB Automation</div>
-    <div style="font-size:2.6rem; margin:6px 0 10px;">⏳</div>
-    <h1>অ্যাডমিনের অ্যাপ্রুভালের অপেক্ষায়</h1>
-    <div class="sub" id="who"></div>
-    <p class="muted" style="font-size:.9rem; line-height:1.6; margin-bottom:18px;">
-      আপনার অ্যাকাউন্ট তৈরি হয়েছে। অ্যাডমিন ভেরিফাই করলেই আপনি সিস্টেম ব্যবহার করতে পারবেন।
-      এই পেজ নিজে থেকেই চেক করতে থাকবে।
-    </p>
-    <div class="row" style="justify-content:center;">
-      <button class="btn btn-ghost" onclick="check(true)">↻ আবার চেক করুন</button>
-      <button class="btn btn-ghost" onclick="logout()">লগআউট</button>
+<div class="fixed top-4 right-4" id="themeSlot"></div>
+
+<main class="flex min-h-screen items-center justify-center px-4 py-10">
+  <div class="w-full max-w-md">
+    <div class="mb-6 flex items-center justify-center gap-2.5 text-lg font-bold text-slate-900 dark:text-white">
+      <span class="logo">📱</span> FB Automation
+    </div>
+
+    <div class="card p-8 text-center">
+      <div class="mx-auto mb-5 flex size-16 items-center justify-center rounded-full bg-amber-50 text-3xl ring-8 ring-amber-50/50 dark:bg-amber-500/10 dark:ring-amber-500/5">⏳</div>
+      <h1 class="text-xl font-bold text-slate-900 dark:text-white">অ্যাডমিনের অ্যাপ্রুভালের অপেক্ষায়</h1>
+      <p class="mt-1 text-sm font-medium text-brand-600 dark:text-brand-400" id="who">&nbsp;</p>
+      <p class="mt-4 mb-6 text-sm leading-relaxed muted">
+        আপনার অ্যাকাউন্ট তৈরি হয়েছে। অ্যাডমিন ভেরিফাই করলেই আপনি সিস্টেম ব্যবহার করতে পারবেন।
+        এই পেজ নিজে থেকেই চেক করতে থাকবে।
+      </p>
+      <div class="flex justify-center gap-2">
+        <button class="btn btn-secondary" onclick="check(true)">↻ আবার চেক করুন</button>
+        <button class="btn btn-ghost" onclick="logout()">লগআউট</button>
+      </div>
     </div>
   </div>
-</div>
+</main>
 
 <script src="/static/js/app.js"></script>
 <script>
+$('themeSlot').innerHTML = themeButtonHtml('bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800');
+
 async function check(manual) {
   try {
     const me = await api('/auth/me');

@@ -4,52 +4,65 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>সাইন আপ · FB Automation</title>
-<link rel="stylesheet" href="/static/css/app.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
-<div class="auth-page">
-  <div class="card auth-card">
-    <div class="brand"><span class="logo">📱</span> FB Automation</div>
-    <h1>নতুন অ্যাকাউন্ট</h1>
-    <div class="sub">সাইন আপের পর অ্যাডমিন অ্যাকাউন্ট ভেরিফাই করলে ব্যবহার করতে পারবেন</div>
+<div class="fixed top-4 right-4" id="themeSlot"></div>
 
-    <div class="alert" id="alert"></div>
-
-    <div id="googleBlock" style="display:none;">
-      <div class="google-wrap" id="googleBtn"></div>
-      <div class="divider">অথবা ইমেইল দিয়ে</div>
+<main class="flex min-h-screen items-center justify-center px-4 py-10">
+  <div class="w-full max-w-md">
+    <div class="mb-6 flex items-center justify-center gap-2.5 text-lg font-bold text-slate-900 dark:text-white">
+      <span class="logo">📱</span> FB Automation
     </div>
 
-    <form id="form" autocomplete="on">
-      <div class="field">
-        <label for="name">নাম</label>
-        <input type="text" id="name" required maxlength="150" autocomplete="name" autofocus>
-      </div>
-      <div class="field">
-        <label for="email">ইমেইল</label>
-        <input type="email" id="email" required autocomplete="email">
-      </div>
-      <div class="field">
-        <label for="password">পাসওয়ার্ড</label>
-        <input type="password" id="password" required minlength="8" autocomplete="new-password">
-        <div class="hint">কমপক্ষে ৮ অক্ষর, অক্ষর ও সংখ্যা দুটোই থাকতে হবে</div>
-      </div>
-      <div class="field">
-        <label for="password2">পাসওয়ার্ড আবার</label>
-        <input type="password" id="password2" required autocomplete="new-password">
-      </div>
-      <button class="btn btn-primary btn-block" id="submitBtn" type="submit">সাইন আপ</button>
-    </form>
+    <div class="card p-7 sm:p-8">
+      <h1 class="text-center text-2xl font-bold text-slate-900 dark:text-white">নতুন অ্যাকাউন্ট</h1>
+      <p class="mt-1 mb-6 text-center text-sm muted">সাইন আপের পর অ্যাডমিন ভেরিফাই করলে ব্যবহার করতে পারবেন</p>
 
-    <div class="auth-links">
-      আগেই অ্যাকাউন্ট আছে? <a href="/login">লগইন করুন</a>
+      <div class="alert" id="alert"></div>
+
+      <div id="googleBlock" class="hidden">
+        <div class="flex min-h-11 justify-center" id="googleBtn"></div>
+        <div class="divider">অথবা ইমেইল দিয়ে</div>
+      </div>
+
+      <form id="form" class="space-y-4" autocomplete="on">
+        <div>
+          <label class="label" for="name">নাম</label>
+          <input class="input" type="text" id="name" required maxlength="150" autocomplete="name" autofocus>
+        </div>
+        <div>
+          <label class="label" for="email">ইমেইল</label>
+          <input class="input" type="email" id="email" required autocomplete="email" placeholder="you@example.com">
+        </div>
+        <div>
+          <label class="label" for="password">পাসওয়ার্ড</label>
+          <input class="input" type="password" id="password" required minlength="8" autocomplete="new-password">
+          <p class="hint">কমপক্ষে ৮ অক্ষর, অক্ষর ও সংখ্যা দুটোই থাকতে হবে</p>
+        </div>
+        <div>
+          <label class="label" for="password2">পাসওয়ার্ড আবার</label>
+          <input class="input" type="password" id="password2" required autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary w-full" id="submitBtn" type="submit">সাইন আপ</button>
+      </form>
     </div>
+
+    <p class="mt-6 text-center text-sm muted">
+      আগেই অ্যাকাউন্ট আছে? <a href="/login" class="font-semibold">লগইন করুন</a>
+    </p>
   </div>
-</div>
+</main>
 
 <script src="/static/js/app.js"></script>
 <script src="/static/js/auth.js"></script>
 <script>
+$('themeSlot').innerHTML = themeButtonHtml('bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800');
+
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
   hideAlert('alert');

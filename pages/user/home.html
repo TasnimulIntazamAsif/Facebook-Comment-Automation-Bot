@@ -4,22 +4,26 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>হোম · FB Automation</title>
-<link rel="stylesheet" href="/static/css/app.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
-<div class="wrap">
-  <h1 id="hello">স্বাগতম</h1>
-  <div class="sub">আপনার ক্যাম্পেইন এখানে দেখা যাবে</div>
+<main class="mx-auto max-w-6xl px-4 py-8">
+  <h1 class="page-title" id="hello">স্বাগতম</h1>
+  <p class="page-sub mb-6">আপনার ক্যাম্পেইন এখানে দেখা যাবে</p>
 
-  <div class="card" style="text-align:center; padding:40px 18px;">
-    <div style="font-size:2.4rem; margin-bottom:10px;">🚧</div>
-    <h2 style="justify-content:center;">ক্যাম্পেইন শীঘ্রই আসছে</h2>
-    <p class="muted" style="font-size:.9rem; line-height:1.6;">
+  <section class="card px-6 py-14 text-center">
+    <div class="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-brand-50 text-3xl dark:bg-brand-500/10">🚧</div>
+    <h2 class="text-lg font-semibold text-slate-900 dark:text-white">ক্যাম্পেইন শীঘ্রই আসছে</h2>
+    <p class="mx-auto mt-2 max-w-lg text-sm leading-relaxed muted">
       এখান থেকে আপনি পোস্ট URL আর নমুনা কমেন্ট দিয়ে রিকোয়েস্ট পাঠাতে পারবেন।
       অ্যাডমিন প্ল্যান বানিয়ে পাঠালে আপনি অ্যাপ্রুভ করবেন, তারপর সেটা চালানো হবে।
     </p>
-  </div>
-</div>
+  </section>
+</main>
 
 <script src="/static/js/app.js"></script>
 <script>

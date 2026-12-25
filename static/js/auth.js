@@ -37,7 +37,7 @@ async function setupGoogle(buttonId, blockId, text) {
         }
       },
     });
-    google.accounts.id.renderButton($(buttonId), {theme: 'filled_black', size: 'large', text, shape: 'pill', width: 300});
+    google.accounts.id.renderButton($(buttonId), {theme: isDark() ? 'filled_black' : 'outline', size: 'large', text, shape: 'pill', width: 300});
     $(blockId).style.display = 'block';
   };
   document.head.appendChild(s);

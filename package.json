@@ -1,0 +1,13 @@
+{
+  "name": "fb-automation-frontend",
+  "private": true,
+  "description": "Builds static/css/tailwind.css from static/css/input.css (no Node needed to run the app)",
+  "scripts": {
+    "build:css": "tailwindcss -i static/css/input.css -o static/css/tailwind.css --minify",
+    "watch:css": "tailwindcss -i static/css/input.css -o static/css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  }
+}

@@ -4,54 +4,70 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>অ্যাকাউন্ট · FB Automation</title>
-<link rel="stylesheet" href="/static/css/app.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
-<div class="wrap" style="max-width:640px;">
-  <h1>⚙️ অ্যাকাউন্ট</h1>
-  <div class="sub" id="who">&nbsp;</div>
+<main class="mx-auto max-w-2xl px-4 py-8">
+  <h1 class="page-title">⚙️ অ্যাকাউন্ট</h1>
+  <p class="page-sub mb-6" id="who">&nbsp;</p>
 
-  <div class="card">
-    <h2>প্রোফাইল</h2>
-    <form id="profileForm">
-      <div class="field">
-        <label for="name">নাম</label>
-        <input type="text" id="name" required maxlength="150">
+  <section class="card mb-5">
+    <h2 class="card-title">প্রোফাইল</h2>
+    <form id="profileForm" class="space-y-4">
+      <div>
+        <label class="label" for="name">নাম</label>
+        <input class="input" type="text" id="name" required maxlength="150">
       </div>
-      <div class="field">
-        <label>ইমেইল</label>
-        <input type="email" id="email" disabled>
+      <div>
+        <label class="label" for="email">ইমেইল</label>
+        <input class="input" type="email" id="email" disabled>
+        <p class="hint" id="googleInfo"></p>
       </div>
-      <div class="hint" id="googleInfo" style="margin-bottom:12px;"></div>
       <button class="btn btn-primary" type="submit">সেভ করুন</button>
     </form>
-  </div>
+  </section>
 
-  <div class="card">
-    <h2 id="pwTitle">পাসওয়ার্ড পরিবর্তন</h2>
+  <section class="card mb-5">
+    <h2 class="card-title" id="pwTitle">পাসওয়ার্ড পরিবর্তন</h2>
     <div class="alert" id="pwAlert"></div>
-    <form id="pwForm">
-      <div class="field" id="currentWrap">
-        <label for="current">বর্তমান পাসওয়ার্ড</label>
-        <input type="password" id="current" autocomplete="current-password">
+    <form id="pwForm" class="space-y-4">
+      <div id="currentWrap">
+        <label class="label" for="current">বর্তমান পাসওয়ার্ড</label>
+        <input class="input" type="password" id="current" autocomplete="current-password">
       </div>
-      <div class="field">
-        <label for="newPw">নতুন পাসওয়ার্ড</label>
-        <input type="password" id="newPw" required minlength="8" autocomplete="new-password">
-        <div class="hint">কমপক্ষে ৮ অক্ষর, অক্ষর ও সংখ্যা দুটোই থাকতে হবে। অন্য সব ডিভাইস থেকে লগআউট হয়ে যাবে।</div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="newPw">নতুন পাসওয়ার্ড</label>
+          <input class="input" type="password" id="newPw" required minlength="8" autocomplete="new-password">
+        </div>
+        <div>
+          <label class="label" for="newPw2">আবার লিখুন</label>
+          <input class="input" type="password" id="newPw2" required autocomplete="new-password">
+        </div>
       </div>
-      <div class="field">
-        <label for="newPw2">আবার লিখুন</label>
-        <input type="password" id="newPw2" required autocomplete="new-password">
-      </div>
+      <p class="hint !mt-0">কমপক্ষে ৮ অক্ষর, অক্ষর ও সংখ্যা দুটোই থাকতে হবে। অন্য সব ডিভাইস থেকে লগআউট হয়ে যাবে।</p>
       <button class="btn btn-primary" type="submit">পাসওয়ার্ড সেভ করুন</button>
     </form>
-  </div>
-</div>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">থিম</h2>
+    <div class="seg">
+      <label><input type="radio" name="theme" value="light" onchange="setTheme('light')"> ☀️ লাইট</label>
+      <label><input type="radio" name="theme" value="dark" onchange="setTheme('dark')"> 🌙 ডার্ক</label>
+    </div>
+    <p class="hint">ডিফল্ট লাইট মোড। আপনার পছন্দ এই ব্রাউজারে মনে থাকবে।</p>
+  </section>
+</main>
 
 <script src="/static/js/app.js"></script>
 <script>
 let me = null;
+document.querySelector(`input[name=theme][value=${isDark() ? 'dark' : 'light'}]`).checked = true;
 
 function fill() {
   $('who').textContent = me.email;

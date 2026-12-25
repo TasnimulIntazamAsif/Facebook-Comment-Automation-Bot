@@ -89,3 +89,6 @@ facebook_likes_log.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Frontend build tools (static/css/tailwind.css is committed, so Node is only needed to rebuild it)
+node_modules/

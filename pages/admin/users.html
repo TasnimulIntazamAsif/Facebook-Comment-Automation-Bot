@@ -4,78 +4,90 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ইউজার · Admin</title>
-<link rel="stylesheet" href="/static/css/app.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
 </head>
 <body>
-<div class="wrap">
-  <div class="row" style="justify-content:space-between; align-items:center; margin-bottom:16px;">
+<main class="mx-auto max-w-6xl px-4 py-8">
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div>
-      <h1>👥 ইউজার</h1>
-      <div class="sub" style="margin:0;">অ্যাকাউন্ট ভেরিফাই, নিয়ন্ত্রণ ও নতুন ইউজার তৈরি</div>
+      <h1 class="page-title">👥 ইউজার</h1>
+      <p class="page-sub">অ্যাকাউন্ট ভেরিফাই, নিয়ন্ত্রণ ও নতুন ইউজার তৈরি</p>
     </div>
     <button class="btn btn-primary" onclick="openCreate()">+ নতুন ইউজার</button>
   </div>
 
-  <div class="card">
-    <div class="row" style="justify-content:space-between; margin-bottom:12px;">
-      <div class="tabs" id="tabs" style="margin:0;"></div>
-      <div style="width:260px; max-width:100%;">
-        <input type="search" id="search" placeholder="🔍 নাম বা ইমেইল খুঁজুন">
-      </div>
+  <section class="card !p-0 overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+      <div class="flex flex-wrap gap-2" id="tabs"></div>
+      <input class="input sm:!w-64" type="search" id="search" placeholder="🔍 নাম বা ইমেইল খুঁজুন">
     </div>
-    <div style="overflow-x:auto;">
+    <div class="overflow-x-auto">
       <table class="table">
         <thead>
           <tr>
-            <th>ইউজার</th>
+            <th class="!pl-5">ইউজার</th>
             <th>স্ট্যাটাস</th>
-            <th class="hide-sm">লগইন</th>
-            <th class="hide-sm">সাইন আপ</th>
-            <th class="hide-sm">শেষ লগইন</th>
-            <th style="text-align:right;">অ্যাকশন</th>
+            <th class="hidden md:table-cell">লগইন</th>
+            <th class="hidden lg:table-cell">সাইন আপ</th>
+            <th class="hidden lg:table-cell">শেষ লগইন</th>
+            <th class="!pr-5 text-right">অ্যাকশন</th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
-    <div class="empty" id="empty" style="display:none;">এই তালিকায় কোনো ইউজার নেই</div>
-  </div>
-</div>
+    <div class="px-4 py-14 text-center text-sm muted" id="empty" style="display:none;">
+      <div class="mb-2 text-3xl">🗂️</div>এই তালিকায় কোনো ইউজার নেই
+    </div>
+  </section>
+</main>
 
 <!-- Create user -->
 <div class="modal-bg" id="createModal">
-  <div class="card modal">
-    <h2>নতুন ইউজার <button class="btn btn-ghost btn-sm" onclick="closeModal('createModal')">✕</button></h2>
+  <div class="card w-full max-w-md shadow-2xl">
+    <div class="mb-5 flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">নতুন ইউজার</h2>
+      <button class="btn btn-ghost btn-icon" onclick="closeModal('createModal')" aria-label="Close">✕</button>
+    </div>
     <div class="alert" id="createAlert"></div>
-    <form id="createForm">
-      <div class="field"><label>নাম</label><input type="text" id="cName" required maxlength="150"></div>
-      <div class="field"><label>ইমেইল</label><input type="email" id="cEmail" required></div>
-      <div class="field">
-        <label>পাসওয়ার্ড</label><input type="text" id="cPassword" required minlength="8" autocomplete="off">
-        <div class="hint">ইউজারকে এই পাসওয়ার্ড জানিয়ে দিন। তিনি পরে অ্যাকাউন্ট পেজ থেকে বদলাতে পারবেন।</div>
+    <form id="createForm" class="space-y-4">
+      <div><label class="label" for="cName">নাম</label><input class="input" type="text" id="cName" required maxlength="150"></div>
+      <div><label class="label" for="cEmail">ইমেইল</label><input class="input" type="email" id="cEmail" required></div>
+      <div>
+        <label class="label" for="cPassword">পাসওয়ার্ড</label>
+        <input class="input font-mono" type="text" id="cPassword" required minlength="8" autocomplete="off">
+        <p class="hint">ইউজারকে এই পাসওয়ার্ড জানিয়ে দিন। তিনি পরে অ্যাকাউন্ট পেজ থেকে বদলাতে পারবেন।</p>
       </div>
-      <div class="field">
-        <label>রোল</label>
-        <select id="cRole"><option value="user">User</option><option value="admin">Admin</option></select>
+      <div>
+        <label class="label" for="cRole">রোল</label>
+        <select class="input" id="cRole"><option value="user">User</option><option value="admin">Admin</option></select>
       </div>
-      <div class="hint" style="margin-bottom:12px;">অ্যাডমিনের তৈরি করা অ্যাকাউন্ট সাথে সাথে অ্যাপ্রুভড থাকবে।</div>
-      <button class="btn btn-primary btn-block" type="submit">তৈরি করুন</button>
+      <p class="hint">অ্যাডমিনের তৈরি করা অ্যাকাউন্ট সাথে সাথে অ্যাপ্রুভড থাকবে।</p>
+      <button class="btn btn-primary w-full" type="submit">তৈরি করুন</button>
     </form>
   </div>
 </div>
 
 <!-- Set password -->
 <div class="modal-bg" id="pwModal">
-  <div class="card modal">
-    <h2>পাসওয়ার্ড সেট করুন <button class="btn btn-ghost btn-sm" onclick="closeModal('pwModal')">✕</button></h2>
-    <div class="sub" id="pwWho"></div>
+  <div class="card w-full max-w-md shadow-2xl">
+    <div class="mb-1 flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">পাসওয়ার্ড সেট করুন</h2>
+      <button class="btn btn-ghost btn-icon" onclick="closeModal('pwModal')" aria-label="Close">✕</button>
+    </div>
+    <p class="mb-5 text-sm muted" id="pwWho"></p>
     <div class="alert" id="pwAlert"></div>
-    <form id="pwForm">
-      <div class="field">
-        <label>নতুন পাসওয়ার্ড</label><input type="text" id="pwValue" required minlength="8" autocomplete="off">
-        <div class="hint">ইউজার সব জায়গা থেকে লগআউট হয়ে যাবে।</div>
+    <form id="pwForm" class="space-y-4">
+      <div>
+        <label class="label" for="pwValue">নতুন পাসওয়ার্ড</label>
+        <input class="input font-mono" type="text" id="pwValue" required minlength="8" autocomplete="off">
+        <p class="hint">ইউজার সব জায়গা থেকে লগআউট হয়ে যাবে।</p>
       </div>
-      <button class="btn btn-primary btn-block" type="submit">সেভ করুন</button>
+      <button class="btn btn-primary w-full" type="submit">সেভ করুন</button>
     </form>
   </div>
 </div>
@@ -115,7 +127,7 @@ function setTab(key) {
 }
 
 function actionsFor(u) {
-  const b = (label, fn, cls = 'btn-ghost') => `<button class="btn ${cls} btn-sm" onclick="${fn}(${u.id})">${label}</button>`;
+  const b = (label, fn, cls = 'btn-secondary') => `<button class="btn ${cls} btn-sm" onclick="${fn}(${u.id})">${label}</button>`;
   const self = u.id === me.id;
   const out = [];
   if (u.status === 'pending') {
@@ -141,15 +153,20 @@ function render() {
     const method = [u.has_password ? 'ইমেইল' : '', u.google_linked ? 'Google' : ''].filter(Boolean).join(' + ') || '—';
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td>
-        <b>${escapeHtml(u.name)}</b> ${u.role === 'admin' ? '<span class="badge badge-accent">Admin</span>' : ''} ${u.id === me.id ? '<span class="muted">(আপনি)</span>' : ''}<br>
-        <span class="muted">${escapeHtml(u.email)}</span>
+      <td class="!pl-5">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">${escapeHtml((u.name || u.email).trim().charAt(0).toUpperCase())}</span>
+          <div class="min-w-0">
+            <div class="font-semibold text-slate-900 dark:text-white">${escapeHtml(u.name)} ${u.role === 'admin' ? '<span class="badge badge-brand ml-1">Admin</span>' : ''} ${u.id === me.id ? '<span class="text-xs font-normal muted">(আপনি)</span>' : ''}</div>
+            <div class="truncate text-xs muted">${escapeHtml(u.email)}</div>
+          </div>
+        </div>
       </td>
       <td><span class="badge ${cls}">${label}</span>${u.status_reason ? `<div class="hint">${escapeHtml(u.status_reason)}</div>` : ''}</td>
-      <td class="hide-sm">${method}</td>
-      <td class="hide-sm">${fmtDate(u.created_at)}</td>
-      <td class="hide-sm">${fmtDate(u.last_login_at)}</td>
-      <td><div class="actions">${actionsFor(u)}</div></td>`;
+      <td class="hidden md:table-cell muted">${method}</td>
+      <td class="hidden lg:table-cell whitespace-nowrap muted">${fmtDate(u.created_at)}</td>
+      <td class="hidden lg:table-cell whitespace-nowrap muted">${fmtDate(u.last_login_at)}</td>
+      <td class="!pr-5"><div class="flex flex-wrap justify-end gap-1.5">${actionsFor(u)}</div></td>`;
     tb.appendChild(tr);
   }
 }

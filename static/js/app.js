@@ -90,16 +90,28 @@ async function logout() {
 /** Render the top bar. links: [{href, label, id?}] */
 function renderTopbar(me, links) {
   const bar = document.createElement('header');
-  bar.className = 'topbar';
+  bar.className = 'sticky top-0 z-40 border-b border-slate-200 bg-white/85 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85';
   const here = location.pathname;
+  const initial = escapeHtml((me.name || me.email || '?').trim().charAt(0).toUpperCase());
   bar.innerHTML = `
-    <a class="brand" href="/"><span class="logo">📱</span> FB Automation</a>
-    <nav>${links.map(l => `<a href="${l.href}" class="${here === l.href ? 'active' : ''}">${escapeHtml(l.label)}${l.id ? `<span class="count" id="${l.id}" style="display:none"></span>` : ''}</a>`).join('')}</nav>
-    <div class="who">
-      ${me.role === 'admin' ? '<span class="badge badge-accent">Admin</span>' : ''}
-      <span>${escapeHtml(me.name)}</span><span class="email">(${escapeHtml(me.email)})</span>
-      <a class="btn btn-ghost btn-sm" href="/account">⚙️ অ্যাকাউন্ট</a>
-      <button class="btn btn-ghost btn-sm" onclick="logout()">লগআউট</button>
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
+      <a href="/" class="flex items-center gap-2.5 font-bold text-slate-900 hover:text-slate-900 dark:text-white dark:hover:text-white">
+        <span class="logo">📱</span><span>FB Automation</span>
+      </a>
+      <nav class="flex flex-wrap gap-1">
+        ${links.map(l => `<a href="${l.href}" class="nav-link ${here === l.href ? 'active' : ''}">${escapeHtml(l.label)}${l.id ? `<span class="nav-count" id="${l.id}" style="display:none"></span>` : ''}</a>`).join('')}
+      </nav>
+      <div class="ml-auto flex items-center gap-1.5">
+        ${themeButtonHtml()}
+        <a href="/account" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" title="অ্যাকাউন্ট">
+          <span class="inline-flex size-8 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">${initial}</span>
+          <span class="hidden flex-col leading-tight sm:flex">
+            <span class="font-semibold">${escapeHtml(me.name)}${me.role === 'admin' ? ' <span class="badge badge-brand ml-1 !py-0">Admin</span>' : ''}</span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(me.email)}</span>
+          </span>
+        </a>
+        <button class="btn btn-secondary btn-sm" onclick="logout()">লগআউট</button>
+      </div>
     </div>`;
   document.body.prepend(bar);
 }
