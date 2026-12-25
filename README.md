@@ -1,52 +1,240 @@
-# 📱 Facebook Comment Automation Bot
+# 📱 Facebook Automation
 
-একটি ডাইনামিক এবং ফুললি অটোমেটেড পাইথন বট যা **ADB (Android Debug Bridge)** এবং **UIAutomator** ব্যবহার করে একসাথে একাধিক অ্যান্ডড্রয়েড ডিভাইসে (বা ইমুলেটরে) নির্দিষ্ট ফেসবুক পোস্টে স্বয়ংক্রিয়ভাবে কমেন্ট করতে পারে। এটি প্রতিটি ডিভাইসের স্ক্রিন সাইজ ও ডাইমেনশন নিজে থেকে ডিটেক্ট করে নিখুঁতভাবে কাজ সম্পন্ন করে।
+A web app that likes, comments on and shares Facebook posts from many Android phones at once. It drives the phones over **ADB** (Android Debug Bridge) and reads each screen with **UIAutomator**, so it works on any screen size without hard-coded coordinates.
 
----
-
-## ✨ বৈশিষ্ট্যসমূহ (Features)
-
-* **অটো-ডাইমেনশন ইঞ্জিন:** স্ক্রিন ডাইমেনশন হার্ডকোড করার প্রয়োজন নেই। UIDump থেকে লাইভ পিক্সেল কোঅর্ডিনেট খুঁজে বের করে।
-* **ক্যাশ-বাইপাস লজিক:** ফেসবুকের ইন-অ্যাপ ব্যাকগ্রাউন্ড ক্যাশ এবং র্যান্ডম পোস্ট রিডাইরেকশন পুরোপুরি বাইপাস করে নির্দিষ্ট URL নিশ্চিত করে।
-* **মাল্টি-ডিভাইস সাপোর্ট:** আইপি ম্যাপিংয়ের মাধ্যমে একসাথে ২০+ ডিভাইসে আলাদা আলাদা কমেন্ট পুশ করা সম্ভব।
-* **ডকার সাপোর্ট (Dockerized):** কোনো ঝামেলা ছাড়াই সরাসরি ডকার কন্টেইনারের ভেতর থেকে লোকাল নেটওয়ার্কের ডিভাইসগুলোতে এক্সেস করা যায়।
-* **উইন্ডোজ ইউনিকোড ফিক্সড:** স্পেশাল ক্যারেক্টার বা ইমোজির কারণে উইন্ডোজ ব্যাকএন্ডে `UnicodeDecodeError` বা `charmap` ক্র্যাশ হবে না।
+It is being turned into a multi-user SaaS. Admins control the phones and run the automation, users log in with email or Google, and new accounts wait for admin approval.
 
 ---
 
-## 🛠️ সিস্টেম রিকোয়ারমেন্টস (Requirements)
+## ✨ Features
 
-১. অ্যান্ডড্রয়েড ডিভাইসগুলোতে **USB Debugging** এবং **ADB over Wi-Fi** চালু থাকতে হবে।
-২. আপনার পিসিতে **Docker** ইনস্টলড থাকতে হবে (যদি ডকার দিয়ে চালাতে চান)।
-৩. লোকাল পিসিতে রান করতে চাইলে **Python 3.11+** এবং **ADB Platform Tools** লাগবে।
+**Automation (admin)**
+- Like, comment and share (to the account's own feed) on a post. Pick any combination; on each phone the order is always Like → Comment → Share.
+- A different comment for every phone, in **English or Bangla** (and emoji).
+- Timers: a delay before each action, a random gap between phones *or* "finish all phones within N minutes", and a scheduled start time.
+- Stop button that stops after the current action.
+- Per-phone results for each action, with the reason when something fails.
+- ADB status, Facebook login check and one-click Bangla keyboard install for each phone.
+- Opens posts reliably: normal posts, `/share/...` links and photo-gallery posts.
+
+**Accounts**
+- Sign up / log in with email and password, or with Google.
+- New accounts stay **pending** until an admin approves them. Admins can also reject, suspend, reactivate, delete, reset passwords, change roles and create users directly.
+- Forgot / reset password by email, and change password from the Account page.
+- Email notices: new sign-ups are sent to admins, approvals are sent to users.
+
+**Web UI**
+- Tailwind CSS. **Light mode by default** with a dark mode switch, remembered per browser.
+- Admins see the Automation and Users pages. Regular users can't open admin pages or call admin APIs.
+
+> **Coming next:** campaigns. A user submits a post URL and sample comments, the admin builds a plan, the user approves it, and the admin runs it in the background. The user home page is a placeholder until then.
 
 ---
 
-## 🚀 লোকাল সেটআপ গাইড (Local Setup)
+## 🧱 Tech stack
 
-### ১. ভার্চুয়াল এনভায়রনমেন্ট তৈরি ও ডিপেন্ডেন্সি ইনস্টল:
-```bash
-# ভার্চুয়াল এনভায়রনমেন্ট তৈরি করুন
+| Part | Uses |
+|---|---|
+| Backend | Python 3.11+ (tested on 3.12), FastAPI, SQLAlchemy 2, Pydantic 2 |
+| Database | PostgreSQL, schema changes through **Alembic** migrations |
+| Auth | argon2 password hashing, JWT in httpOnly cookies, Google Sign-In, rate limiting (slowapi) |
+| Phones | ADB platform tools, UIAutomator, [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) for Bangla/emoji typing |
+| Frontend | Plain HTML + JavaScript, Tailwind CSS v4 (pre-built, so Node isn't needed to run the app) |
+
+---
+
+## 🛠️ Requirements
+
+1. **Python 3.11+**
+2. **PostgreSQL** (local or remote)
+3. **ADB platform tools** ([download](https://developer.android.com/tools/releases/platform-tools))
+4. Android phones with **USB debugging** and **ADB over Wi-Fi** turned on, the **Facebook app** installed and logged in
+5. Optional: **Node.js 18+**, only if you change the page design and need to rebuild the CSS
+
+---
+
+## 🚀 Setup (first time)
+
+All commands are for Windows PowerShell, run from the project folder.
+
+### 1. Install Python packages
+
+```powershell
 python -m venv .venv
-
-# এনভায়রনমেন্ট অ্যাক্টিভেট করুন (Windows PowerShell)
 .venv\Scripts\Activate.ps1
-
-# ডিপেন্ডেন্সি ইনস্টল করুন
 pip install -r requirements.txt
+```
 
+### 2. Create the `.env` file
 
-২. স্ক্রিপ্ট রান করুন:
+```powershell
+copy .env.example .env
+```
 
-python facebook_comment_automation.py
+Open `.env` and fill in at least these:
 
-### ডকার সেটআপ গাইড (Docker Setup)
+| Setting | What to put |
+|---|---|
+| `DATABASE_URL` | `postgresql://user:password@host:5432/dbname` (URL-encode special characters, e.g. `@` → `%40`) |
+| `ADB_PATH` | Full path to `adb.exe`, **with forward slashes**, e.g. `C:/platform-tools/adb.exe` |
+| `JWT_SECRET` | A long random string: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | The first admin account (the password needs 8+ characters with letters and numbers) |
 
-১. ডকার ইমেজ বিল্ড করুন:
-আপনার প্রজেক্ট ডিরেক্টরিতে টার্মিনাল ওপেন করে নিচের কমান্ডটি চালান:
+Optional:
 
-docker build -t fb-comment-bot .
+| Setting | What it does |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Sends emails. For Gmail use `smtp.gmail.com`, port `587`, your address as user/from, and a Google **app password** |
+| `GOOGLE_CLIENT_ID` | Turns on the "Sign in with Google" button (see below) |
+| `APP_BASE_URL` | The address people open, used in email links (default `http://localhost:8000`) |
+| `COOKIE_SECURE` | Set `true` when the site runs on HTTPS |
+| `CORS_ORIGINS` | `*` or a comma-separated list of allowed origins |
+| `TIMEZONE` | Time zone for database timestamps (default `Asia/Dhaka`) |
 
-. ডকার কন্টেইনার রান করুন:
+> ⚠️ Use forward slashes in paths. In double quotes, `\a` in `C:\...\adb.exe` is read as a special character and breaks the path.
 
-docker run --rm --network host fb-comment-bot
+### 3. Create the database tables
+
+```powershell
+alembic upgrade head
+```
+
+> **Database that already had the old tables** (`devices`, `comments`, `post_actions` ...) from before Alembic? Run `alembic stamp 0001` **once** first, then `alembic upgrade head`. This keeps your existing data.
+
+### 4. Connect the phones
+
+```powershell
+adb connect 192.168.2.73:5555      # repeat for each phone
+adb devices -l                     # every phone should show "device"
+```
+
+The phone list is in `config.json`. You can also manage it from the Automation page.
+
+---
+
+## ▶️ Running
+
+```powershell
+.venv\Scripts\Activate.ps1
+python main.py
+```
+
+The server starts on **http://localhost:8000**. On the first start it creates the admin account from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. You can remove `ADMIN_PASSWORD` from `.env` after that.
+
+| Address | What it is |
+|---|---|
+| http://localhost:8000 | Web app. It sends you to login, then to your home page |
+| http://localhost:8000/admin | Automation panel (admin) |
+| http://localhost:8000/admin/users | User management (admin) |
+| http://localhost:8000/docs | API documentation (Swagger) |
+| http://localhost:8000/health | Health check (shows if the database is connected) |
+
+Stop the server with `Ctrl + C`.
+
+### Using the automation panel
+
+1. Log in as admin → **Automation**.
+2. Paste the **Post URL**.
+3. Tick **Like**, **Comment** and/or **Share**, and set the waits.
+4. Select phones in the device table and write a comment for each phone (if Comment is ticked).
+5. Choose when to start and the gap between phones, then press **🚀 Start**.
+6. Watch the results table. **⏹ Stop** stops after the current action.
+
+**Bangla comments** need ADBKeyBoard on the phone. Select the phones and press **⌨️ Bangla keyboard** to install it on any phone that is missing it. The phone's normal keyboard is switched back after typing.
+
+**FB Login Check** opens Facebook on every phone to see if it is logged in (takes about a minute).
+
+---
+
+## 👥 Managing users
+
+- **Sign-ups:** new accounts appear under **Users → Pending** (a red counter shows in the menu). Approve or reject them; with email set up, admins get an email for each sign-up.
+- **Create a user:** **Users → + New user**. These accounts are approved right away.
+- **Suspend / reject:** the user is logged out immediately and sees the reason when they try to log in.
+- **Another admin:** use **Make admin** on an active user, or from the command line:
+
+```powershell
+python -m app.cli create-admin        # asks for email, name and password
+python -m app.cli make-admin EMAIL    # promotes an existing account
+```
+
+### Turning on Google Sign-In
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services** → **Credentials**.
+2. **Create credentials** → **OAuth client ID** → type **Web application**.
+3. Under **Authorized JavaScript origins**, add the address you use, e.g. `http://localhost:8000`.
+4. Copy the client ID into `.env` as `GOOGLE_CLIENT_ID=...` and restart the server.
+
+---
+
+## 🧑‍💻 Development
+
+### Run the tests
+
+```powershell
+pip install -r requirements-dev.txt
+python -m pytest -q tests
+```
+
+The tests use the database in `.env`, but every test runs inside a transaction that is rolled back, so they leave no data behind.
+
+### Change the database schema
+
+1. Edit the models in `app/models/`.
+2. Create a migration: `alembic revision --autogenerate -m "short description"`
+3. Check the new file in `alembic/versions/`, then apply it: `alembic upgrade head`
+
+### Change the page design
+
+The CSS is built from `static/css/input.css` into `static/css/tailwind.css`, which is committed.
+
+```powershell
+npm install            # first time only
+npm run build:css      # rebuild once
+npm run watch:css      # rebuild on every change while you work
+```
+
+---
+
+## 📁 Project structure
+
+```
+app/
+  main.py            FastAPI app, device/automation API (/api/admin/...)
+  config.py          Settings from .env
+  database.py        Database connection
+  cli.py             create-admin / make-admin commands
+  automation/
+    engine.py        Phone control: open post, like, comment, share, Bangla typing
+  auth/              Passwords, login tokens, Google verification, access checks
+  models/            Database tables
+  schemas/           API request/response shapes
+  routers/           /auth, /api/admin/users and the HTML page routes
+  services/          User actions, email, audit log
+alembic/             Database migrations
+pages/               HTML pages (login, signup, admin/*, user/*)
+static/
+  css/               Tailwind source (input.css) and built CSS (tailwind.css)
+  js/                Shared scripts: app.js (API + top bar), auth.js, theme.js
+tests/               Automated tests
+tools/ADBKeyboard.apk  Installed on phones for Bangla typing
+config.json          Phone list and default post URL
+main.py              Starts the web server
+```
+
+Older standalone scripts (`facebook_like_bot.py`, `fb_commnt_auto_earlier.py`, `utils.py`) and `install_socksdroid.ps1` (installs the SOCKS5 proxy app on phones) are kept for reference. The web app doesn't use them.
+
+---
+
+## 🔒 Security notes
+
+- Never commit `.env`. It holds the database password, `JWT_SECRET`, SMTP password and admin password, and it is already in `.gitignore`.
+- Set a strong `JWT_SECRET`. Changing it logs everyone out.
+- On a public server, use HTTPS, set `COOKIE_SECURE=true` and set `CORS_ORIGINS` to your own domain.
+
+## ⚠️ Known limitations
+
+- Only **one automation run at a time** across the whole system. This changes with the campaign work.
+- Runs happen inside the web server process. Restarting the server stops a running or scheduled run.
+- **Docker files are out of date.** `Dockerfile` and `docker-compose.yml` still point to old scripts and won't start the web app yet. Run it locally as described above.
+- Automating many Facebook accounts is against Facebook's terms and can get accounts restricted or banned.
