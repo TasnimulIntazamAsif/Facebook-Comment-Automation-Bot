@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>সাইন আপ · FB Automation</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="auth-page">
+  <div class="card auth-card">
+    <div class="brand"><span class="logo">📱</span> FB Automation</div>
+    <h1>নতুন অ্যাকাউন্ট</h1>
+    <div class="sub">সাইন আপের পর অ্যাডমিন অ্যাকাউন্ট ভেরিফাই করলে ব্যবহার করতে পারবেন</div>
+
+    <div class="alert" id="alert"></div>
+
+    <div id="googleBlock" style="display:none;">
+      <div class="google-wrap" id="googleBtn"></div>
+      <div class="divider">অথবা ইমেইল দিয়ে</div>
+    </div>
+
+    <form id="form" autocomplete="on">
+      <div class="field">
+        <label for="name">নাম</label>
+        <input type="text" id="name" required maxlength="150" autocomplete="name" autofocus>
+      </div>
+      <div class="field">
+        <label for="email">ইমেইল</label>
+        <input type="email" id="email" required autocomplete="email">
+      </div>
+      <div class="field">
+        <label for="password">পাসওয়ার্ড</label>
+        <input type="password" id="password" required minlength="8" autocomplete="new-password">
+        <div class="hint">কমপক্ষে ৮ অক্ষর, অক্ষর ও সংখ্যা দুটোই থাকতে হবে</div>
+      </div>
+      <div class="field">
+        <label for="password2">পাসওয়ার্ড আবার</label>
+        <input type="password" id="password2" required autocomplete="new-password">
+      </div>
+      <button class="btn btn-primary btn-block" id="submitBtn" type="submit">সাইন আপ</button>
+    </form>
+
+    <div class="auth-links">
+      আগেই অ্যাকাউন্ট আছে? <a href="/login">লগইন করুন</a>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script src="/static/js/auth.js"></script>
+<script>
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  hideAlert('alert');
+  if ($('password').value !== $('password2').value) return showAlert('alert', 'দুইটা পাসওয়ার্ড মিলছে না');
+  $('submitBtn').disabled = true;
+  try {
+    const me = await api('/auth/signup', {auth: false, json: {
+      name: $('name').value, email: $('email').value, password: $('password').value,
+    }});
+    afterLogin(me);
+  } catch (err) {
+    showAlert('alert', err.message);
+    $('submitBtn').disabled = false;
+  }
+});
+setupGoogle('googleBtn', 'googleBlock', 'signup_with');
+</script>
+</body>
+</html>

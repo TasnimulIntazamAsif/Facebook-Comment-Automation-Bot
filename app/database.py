@@ -13,7 +13,8 @@ engine = create_engine(
     max_overflow=settings.database_max_overflow,
     pool_pre_ping=True,
     pool_recycle=3600,
-    echo=False
+    echo=False,
+    connect_args={"options": f"-c timezone={settings.timezone}"},
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

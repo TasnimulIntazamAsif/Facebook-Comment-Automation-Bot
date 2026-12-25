@@ -1,7 +1,9 @@
 # app/main.py
-from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, status
+from fastapi import APIRouter, FastAPI, Depends, HTTPException, BackgroundTasks, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from typing import List, Dict
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -23,6 +25,9 @@ from app.models import Device, Comment, AutomationRun, PostAction
 from app.schemas import *
 from app.automation.engine import EnhancedFacebookCommentBot
 from app.services.users import ensure_first_admin
+from app.auth.deps import require_admin
+from app.limiter import limiter
+from app.routers import admin_users, auth, pages
 
 settings = get_settings()
 
@@ -77,19 +82,22 @@ async def lifespan(app: FastAPI):
 
 # Create FastAPI app
 app = FastAPI(
-    title="Facebook Comment Automation API",
+    title="Facebook Automation SaaS API",
     description="""
-Multi-device Facebook comment automation API.
+Multi-user Facebook like / comment / share automation.
 
-**Flow:**
-1. Configure devices (`POST /config/devices`)
-2. Check ADB connection (`GET /adb/devices`) and FB login state (`GET /adb/fb-login`)
-3. Like / comment / share per device (`POST /actions/batch`) — or comments only (`POST /comments/batch`)
-4. Track progress (`GET /automation/status`, `GET /actions`, `GET /comments`)
+**Auth:** `/auth/*` (login sets httpOnly cookies; `Authorization: Bearer <access token>` also works).
+**Admin APIs:** `/api/admin/*` (admin role required).
 
-**Frontend UI:** served at `/`  |  **Swagger docs:** `/docs`  |  **ReDoc:** `/redoc`
+**Admin automation flow:**
+1. Configure devices (`POST /api/admin/config/devices`)
+2. Check ADB connection (`GET /api/admin/adb/devices`) and FB login state (`GET /api/admin/adb/fb-login`)
+3. Like / comment / share per device (`POST /api/admin/actions/batch`)
+4. Track progress (`GET /api/admin/automation/status`, `GET /api/admin/actions`)
+
+**Web UI:** `/`  |  **Swagger docs:** `/docs`  |  **ReDoc:** `/redoc`
 """,
-    version="3.0.0",
+    version="4.0.0",
     lifespan=lifespan,
     contact={"name": "iBOS Limited"},
     license_info={"name": "Proprietary"},
@@ -99,6 +107,9 @@ Multi-device Facebook comment automation API.
 # CORS_ORIGINS env: "*" (any origin) or comma-separated origins, e.g. "http://localhost:3000,https://myapp.example.com"
 _cors_origins = settings.cors_origin_list
 _cors_credentials = _cors_origins != ["*"]  # credentials not allowed with wildcard origin (browser spec)
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 app.add_middleware(
     CORSMiddleware,
@@ -110,31 +121,26 @@ app.add_middleware(
 )
 
 
-# ==================== API Endpoints ====================
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.include_router(auth.router)
+app.include_router(admin_users.router)
+app.include_router(pages.router)
 
-@app.get("/", include_in_schema=False)
-async def root():
-    """Serve the web UI"""
-    index_file = STATIC_DIR / "index.html"
-    if index_file.exists():
-        return FileResponse(index_file)
-    return {
-        "message": "Facebook Comment Automation API",
-        "version": "2.0.0",
-        "docs": "/docs",
-        "redoc": "/redoc"
-    }
+# Device / automation endpoints: admin only
+admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+
+# ==================== API Endpoints ====================
 
 
 # ==================== Config Management ====================
 
-@app.get("/config", response_model=AppConfig, tags=["Config"])
+@admin_api.get("/config", response_model=AppConfig, tags=["Config"])
 async def get_config():
     """Get current app configuration (config.json contents)"""
     return load_config()
 
 
-@app.post("/config/devices", response_model=DeviceListUpdateResponse, tags=["Config"])
+@admin_api.post("/config/devices", response_model=DeviceListUpdateResponse, tags=["Config"])
 async def update_config_devices(payload: DeviceListUpdate):
     """Update the device list in config.json"""
     cfg = load_config()
@@ -145,7 +151,7 @@ async def update_config_devices(payload: DeviceListUpdate):
 
 # ==================== ADB Device Management ====================
 
-@app.get("/adb/devices", response_model=AdbDevicesResponse, tags=["ADB"])
+@admin_api.get("/adb/devices", response_model=AdbDevicesResponse, tags=["ADB"])
 async def list_adb_devices():
     """List devices currently connected to ADB"""
     adb_path = (bot.adb_path if bot else None) or settings.adb_path
@@ -173,7 +179,7 @@ async def list_adb_devices():
     return {"devices": devices}
 
 
-@app.get("/adb/fb-login", response_model=FbLoginResponse, tags=["ADB"])
+@admin_api.get("/adb/fb-login", response_model=FbLoginResponse, tags=["ADB"])
 async def check_fb_login():
     """Check Facebook login state on all configured devices (launches FB app on each)"""
     adb_path = (bot.adb_path if bot else None) or settings.adb_path
@@ -270,7 +276,7 @@ async def check_fb_login():
     return {"devices": results}
 
 
-@app.get("/adb/keyboard", response_model=KeyboardStatusResponse, tags=["ADB"])
+@admin_api.get("/adb/keyboard", response_model=KeyboardStatusResponse, tags=["ADB"])
 def keyboard_status():
     """Which configured devices have ADBKeyBoard (needed to type Bangla / emoji)"""
     if not bot:
@@ -281,7 +287,7 @@ def keyboard_status():
     return {"devices": [{"serial": s, "installed": i} for s, i in zip(serials, installed)]}
 
 
-@app.post("/adb/keyboard/install", response_model=KeyboardStatusResponse, tags=["ADB"])
+@admin_api.post("/adb/keyboard/install", response_model=KeyboardStatusResponse, tags=["ADB"])
 def install_keyboard(payload: KeyboardInstallRequest):
     """Install ADBKeyBoard (tools/ADBKeyboard.apk) on the given devices"""
     if not bot:
@@ -298,7 +304,7 @@ def install_keyboard(payload: KeyboardInstallRequest):
 
 # ==================== Device Management ====================
 
-@app.post("/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED, tags=["Devices"])
+@admin_api.post("/devices", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED, tags=["Devices"])
 async def register_device(device: DeviceCreate, db: Session = Depends(get_db)):
     """Register a new device in the system"""
     existing = db.query(Device).filter(Device.device_ip == device.device_ip).first()
@@ -312,19 +318,19 @@ async def register_device(device: DeviceCreate, db: Session = Depends(get_db)):
     return new_device
 
 
-@app.get("/devices", response_model=List[DeviceResponse], tags=["Devices"])
+@admin_api.get("/devices", response_model=List[DeviceResponse], tags=["Devices"])
 async def list_devices(db: Session = Depends(get_db)):
     """List all registered devices"""
     return db.query(Device).all()
 
 
-@app.get("/devices/active", response_model=List[DeviceResponse], tags=["Devices"])
+@admin_api.get("/devices/active", response_model=List[DeviceResponse], tags=["Devices"])
 async def list_active_devices(db: Session = Depends(get_db)):
     """List only active devices"""
     return db.query(Device).filter(Device.status == 'active').all()
 
 
-@app.put("/devices/{device_id}", response_model=DeviceResponse, tags=["Devices"])
+@admin_api.put("/devices/{device_id}", response_model=DeviceResponse, tags=["Devices"])
 async def update_device(device_id: int, device_update: DeviceBase, db: Session = Depends(get_db)):
     """Update device information"""
     device = db.query(Device).filter(Device.id == device_id).first()
@@ -339,7 +345,7 @@ async def update_device(device_id: int, device_update: DeviceBase, db: Session =
     return device
 
 
-@app.delete("/devices/{device_id}", response_model=DeleteDeviceResponse, tags=["Devices"])
+@admin_api.delete("/devices/{device_id}", response_model=DeleteDeviceResponse, tags=["Devices"])
 async def delete_device(device_id: int, db: Session = Depends(get_db)):
     """Remove a device from the system"""
     device = db.query(Device).filter(Device.id == device_id).first()
@@ -360,7 +366,7 @@ async def delete_device(device_id: int, db: Session = Depends(get_db)):
     return {"message": "Device deleted successfully"}
 
 
-@app.get("/devices/{device_id}/status", response_model=DeviceStatusResponse, tags=["Devices"])
+@admin_api.get("/devices/{device_id}/status", response_model=DeviceStatusResponse, tags=["Devices"])
 async def check_device_status(device_id: int, db: Session = Depends(get_db)):
     """Check if a device is ready and connected"""
     device = db.query(Device).filter(Device.id == device_id).first()
@@ -389,7 +395,7 @@ async def check_device_status(device_id: int, db: Session = Depends(get_db)):
 
 # ==================== Comment Management ====================
 
-@app.post("/comments", response_model=CommentResponse, status_code=status.HTTP_201_CREATED, tags=["Comments"])
+@admin_api.post("/comments", response_model=CommentResponse, status_code=status.HTTP_201_CREATED, tags=["Comments"])
 async def create_comment(comment: CommentCreate, db: Session = Depends(get_db)):
     """Create a single comment to be posted"""
     # Verify device exists
@@ -407,7 +413,7 @@ async def create_comment(comment: CommentCreate, db: Session = Depends(get_db)):
     return new_comment
 
 
-@app.post("/comments/batch", response_model=BatchStartResponse, tags=["Comments"])
+@admin_api.post("/comments/batch", response_model=BatchStartResponse, tags=["Comments"])
 async def post_batch_comments(
         request: BatchCommentRequest,
         background_tasks: BackgroundTasks,
@@ -443,7 +449,7 @@ async def post_batch_comments(
     }
 
 
-@app.get("/comments", response_model=List[CommentResponse], tags=["Comments"])
+@admin_api.get("/comments", response_model=List[CommentResponse], tags=["Comments"])
 async def get_comments(
         status: Optional[str] = None,
         device_id: Optional[int] = None,
@@ -461,7 +467,7 @@ async def get_comments(
     return query.order_by(Comment.created_at.desc()).limit(limit).all()
 
 
-@app.get("/comments/{comment_id}", response_model=CommentResponse, tags=["Comments"])
+@admin_api.get("/comments/{comment_id}", response_model=CommentResponse, tags=["Comments"])
 async def get_comment(comment_id: int, db: Session = Depends(get_db)):
     """Get a specific comment by ID"""
     comment = db.query(Comment).filter(Comment.id == comment_id).first()
@@ -470,7 +476,7 @@ async def get_comment(comment_id: int, db: Session = Depends(get_db)):
     return comment
 
 
-@app.put("/comments/{comment_id}/retry", response_model=RetryResponse, tags=["Comments"])
+@admin_api.put("/comments/{comment_id}/retry", response_model=RetryResponse, tags=["Comments"])
 async def retry_comment(comment_id: int, db: Session = Depends(get_db)):
     """Retry a failed comment"""
     comment = db.query(Comment).filter(Comment.id == comment_id).first()
@@ -490,7 +496,7 @@ async def retry_comment(comment_id: int, db: Session = Depends(get_db)):
 
 # ==================== Like / Comment / Share ====================
 
-@app.post("/actions/batch", response_model=ActionBatchStartResponse, tags=["Actions"])
+@admin_api.post("/actions/batch", response_model=ActionBatchStartResponse, tags=["Actions"])
 async def post_batch_actions(request: ActionBatchRequest, db: Session = Depends(get_db)):
     """
     Like, comment and/or share a post from multiple devices.
@@ -564,7 +570,7 @@ async def post_batch_actions(request: ActionBatchRequest, db: Session = Depends(
     }
 
 
-@app.get("/actions", response_model=List[PostActionResponse], tags=["Actions"])
+@admin_api.get("/actions", response_model=List[PostActionResponse], tags=["Actions"])
 async def get_actions(
         run_id: Optional[int] = None,
         status: Optional[str] = None,
@@ -590,7 +596,7 @@ async def get_actions(
 
 # ==================== Automation Control ====================
 
-@app.get("/automation/status", response_model=AutomationStatus, tags=["Automation"])
+@admin_api.get("/automation/status", response_model=AutomationStatus, tags=["Automation"])
 async def get_automation_status(db: Session = Depends(get_db)):
     """Get current automation status"""
     if not bot:
@@ -616,7 +622,7 @@ async def get_automation_status(db: Session = Depends(get_db)):
     )
 
 
-@app.get("/automation/runs", response_model=List[AutomationRunResponse], tags=["Automation"])
+@admin_api.get("/automation/runs", response_model=List[AutomationRunResponse], tags=["Automation"])
 async def get_automation_runs(limit: int = 50, db: Session = Depends(get_db)):
     """Get historical automation runs"""
     runs = db.query(AutomationRun).order_by(
@@ -637,7 +643,7 @@ async def get_automation_runs(limit: int = 50, db: Session = Depends(get_db)):
     ]
 
 
-@app.post("/automation/stop", response_model=StopAutomationResponse, tags=["Automation"])
+@admin_api.post("/automation/stop", response_model=StopAutomationResponse, tags=["Automation"])
 async def stop_automation():
     """Stop the running automation process"""
     if not bot:
@@ -667,3 +673,6 @@ async def health_check(db: Session = Depends(get_db)):
         "database": "connected" if db_connected else "disconnected",
         "timestamp": datetime.now().isoformat()
     }
+
+
+app.include_router(admin_api)

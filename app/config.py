@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     app_name: str = "Facebook Automation"
     app_base_url: str = "http://localhost:8000"  # used in emails (reset links)
     log_level: str = "INFO"
+    timezone: str = "Asia/Dhaka"  # database timestamps (now()) use this zone, same as the app's local time
 
     # Database
     database_url: str

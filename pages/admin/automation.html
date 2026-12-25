@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Facebook Automation</title>
+<title>অটোমেশন · Admin</title>
+<link rel="stylesheet" href="/static/css/app.css">
 <style>
   :root {
     --bg: #0f1220;
@@ -24,9 +25,9 @@
     background: var(--bg);
     color: var(--text);
     min-height: 100vh;
-    padding: 24px 16px 60px;
+    padding: 0;
   }
-  .wrap { max-width: 1150px; margin: 0 auto; }
+  .wrap { max-width: 1150px; margin: 0 auto; padding: 24px 16px 60px; }
   h1 {
     font-size: 1.5rem;
     font-weight: 700;
@@ -324,32 +325,11 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="/static/js/app.js"></script>
 <script>
 let devices = [];          // {serial, name, comment}
 let adbOnline = new Set();
 let polling = false;
-let toastTimer = null;
-
-const $ = id => document.getElementById(id);
-
-function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
-}
-
-async function api(path, opts) {
-  const r = await fetch(path, opts);
-  if (!r.ok) {
-    let body = {};
-    try { body = await r.json(); } catch (e) {}
-    throw new Error(body.detail || body.message || r.statusText || ('HTTP ' + r.status));
-  }
-  return r.json();
-}
-
 function renderDevices() {
   const tb = $('deviceRows');
   tb.innerHTML = '';
@@ -400,10 +380,6 @@ function toggleAllFromHeader(checked) {
   renderDevices();
 }
 
-function escapeHtml(s) {
-  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
 function addDeviceRow() {
   devices.push({serial: '192.168.2.X:5555', name: '', comment: ''});
   renderDevices();
@@ -411,7 +387,7 @@ function addDeviceRow() {
 
 async function refreshAdb() {
   try {
-    const res = await api('/adb/devices');
+    const res = await api('/api/admin/adb/devices');
     adbOnline = new Set((res.devices || []).filter(d => d.state === 'online').map(d => d.serial));
     renderDevices();
     toast(`ADB-তে ${adbOnline.size}টা ডিভাইস online আছে`);
@@ -421,7 +397,7 @@ async function refreshAdb() {
 async function checkFbLogin() {
   toast('🔐 FB login check চলছে (সব ডিভাইসে FB open হবে, ~১ মিনিট লাগবে)...');
   try {
-    const res = await api('/adb/fb-login');
+    const res = await api('/api/admin/adb/fb-login');
     let ok = 0, out = 0;
     for (const r of (res.devices || [])) {
       const d = devices.find(x => (x.serial || '').trim() === r.serial);
@@ -440,7 +416,7 @@ async function checkKeyboard() {
   const btn = $('kbBtn');
   btn.disabled = true;
   try {
-    const res = await api('/adb/keyboard');
+    const res = await api('/api/admin/adb/keyboard');
     for (const r of (res.devices || [])) {
       const d = devices.find(x => (x.serial || '').trim() === r.serial);
       if (d) d.kb = r.installed;
@@ -452,7 +428,7 @@ async function checkKeyboard() {
                  `এখনই ইনস্টল করবেন? ফোনের কীবোর্ড পাল্টাবে না — শুধু টাইপ করার সময় এটা ব্যবহার হবে।\n\n` +
                  missing.join('\n'))) return;
     toast(`⌨️ ${missing.length}টা ডিভাইসে ইনস্টল হচ্ছে...`);
-    const inst = await api('/adb/keyboard/install', {
+    const inst = await api('/api/admin/adb/keyboard/install', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({devices: missing})
@@ -475,7 +451,7 @@ async function checkKeyboard() {
 
 async function addMissingOnline() {
   try {
-    const res = await api('/adb/devices');
+    const res = await api('/api/admin/adb/devices');
     const online = (res.devices || []).filter(d => d.state === 'online').map(d => d.serial);
     const existing = new Set(devices.map(d => d.serial.trim()));
     let added = 0;
@@ -491,7 +467,7 @@ async function addMissingOnline() {
 async function saveDevices() {
   try {
     const list = devices.map(d => d.serial.trim()).filter(Boolean);
-    await api('/config/devices', {
+    await api('/api/admin/config/devices', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({devices: list})
@@ -588,7 +564,7 @@ async function startPosting() {
   }
 
   try {
-    const res = await api('/actions/batch', {
+    const res = await api('/api/admin/actions/batch', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body)
@@ -612,7 +588,7 @@ function showRunning() {
 
 async function stopAutomation() {
   try {
-    await api('/automation/stop', {method: 'POST'});
+    await api('/api/admin/automation/stop', {method: 'POST'});
     toast('⏹ Stop signal পাঠানো হয়েছে — চলমান কাজ শেষ হলে থামবে');
   } catch (e) { toast(e.message); }
 }
@@ -636,8 +612,8 @@ async function pollStatus(runId) {
   const tick = async () => {
     try {
       const [st, rows] = await Promise.all([
-        api('/automation/status'),
-        api('/actions' + (runId ? '?run_id=' + runId : ''))
+        api('/api/admin/automation/status'),
+        api('/api/admin/actions' + (runId ? '?run_id=' + runId : ''))
       ]);
       const ok = rows.filter(r => r.status === 'success').length;
       const fail = rows.filter(r => r.status === 'failed').length;
@@ -738,11 +714,12 @@ restoreSettings();
 (async function init() {
   syncTimer();
   try {
-    const cfg = await api('/config');
+    await initPage();
+    const cfg = await api('/api/admin/config');
     $('postUrl').value = cfg.default_post_url || '';
     devices = (cfg.devices || []).map(s => ({serial: s, name: '', comment: ''}));
     await refreshAdb();
-    const [st, rows] = await Promise.all([api('/automation/status'), api('/actions')]);
+    const [st, rows] = await Promise.all([api('/api/admin/automation/status'), api('/api/admin/actions')]);
     renderResults(rows);
     if (st.is_running) {
       showRunning();

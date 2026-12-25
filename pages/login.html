@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>লগইন · FB Automation</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="auth-page">
+  <div class="card auth-card">
+    <div class="brand"><span class="logo">📱</span> FB Automation</div>
+    <h1>লগইন করুন</h1>
+    <div class="sub">আপনার অ্যাকাউন্টে প্রবেশ করুন</div>
+
+    <div class="alert" id="alert"></div>
+
+    <div id="googleBlock" style="display:none;">
+      <div class="google-wrap" id="googleBtn"></div>
+      <div class="divider">অথবা ইমেইল দিয়ে</div>
+    </div>
+
+    <form id="form" autocomplete="on">
+      <div class="field">
+        <label for="email">ইমেইল</label>
+        <input type="email" id="email" required autocomplete="email" autofocus>
+      </div>
+      <div class="field">
+        <label for="password">পাসওয়ার্ড</label>
+        <input type="password" id="password" required autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary btn-block" id="submitBtn" type="submit">লগইন</button>
+    </form>
+
+    <div class="auth-links">
+      <a href="/forgot-password">পাসওয়ার্ড ভুলে গেছেন?</a><br>
+      অ্যাকাউন্ট নেই? <a href="/signup">সাইন আপ করুন</a>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script src="/static/js/auth.js"></script>
+<script>
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  hideAlert('alert');
+  $('submitBtn').disabled = true;
+  try {
+    const me = await api('/auth/login', {auth: false, json: {email: $('email').value, password: $('password').value}});
+    afterLogin(me);
+  } catch (err) {
+    showAlert('alert', err.message);
+    $('submitBtn').disabled = false;
+  }
+});
+
+(async function init() {
+  // An expired page session lands here with ?next= - try the refresh cookie first
+  if (new URLSearchParams(location.search).get('next') && await refreshSession()) {
+    try { return afterLogin(await api('/auth/me', {auth: false})); } catch (e) {}
+  }
+  setupGoogle('googleBtn', 'googleBlock', 'signin_with');
+})();
+</script>
+</body>
+</html>

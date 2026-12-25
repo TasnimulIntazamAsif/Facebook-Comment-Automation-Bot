@@ -7,7 +7,7 @@ from app.models import AuditLog, User, UserRole, UserStatus
 from app.services import users as users_service
 from app.services.users import create_user, ensure_first_admin, get_user_by_email
 
-EMAIL = "pytest-user@example.test"
+EMAIL = "pytest-user@example.com"
 
 
 def test_password_hash_roundtrip():
@@ -26,7 +26,7 @@ def test_password_rules():
 
 
 def test_create_user_defaults_to_pending_and_normalizes_email(db):
-    user = create_user(db, "  PyTest-User@Example.TEST ", "Test", "secret123")
+    user = create_user(db, "  PyTest-User@Example.COM ", "Test", "secret123")
     assert user.email == EMAIL
     assert user.role == UserRole.USER
     assert user.status == UserStatus.PENDING
@@ -58,12 +58,12 @@ def test_ensure_first_admin_creates_admin_once(db, monkeypatch):
     if db.query(User).filter(User.role == UserRole.ADMIN).first():
         pytest.skip("database already has an admin")
     settings = get_settings()
-    monkeypatch.setattr(settings, "admin_email", "pytest-admin@example.test")
+    monkeypatch.setattr(settings, "admin_email", "pytest-admin@example.com")
     monkeypatch.setattr(settings, "admin_password", "adminpass123")
     monkeypatch.setattr(users_service, "get_settings", lambda: settings)
     ensure_first_admin(db)
     ensure_first_admin(db)
     admins = db.query(User).filter(User.role == UserRole.ADMIN).all()
-    assert [a.email for a in admins] == ["pytest-admin@example.test"]
+    assert [a.email for a in admins] == ["pytest-admin@example.com"]
     assert admins[0].status == UserStatus.ACTIVE
     assert verify_password("adminpass123", admins[0].password_hash)

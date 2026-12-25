@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>অ্যাপ্রুভালের অপেক্ষায় · FB Automation</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="auth-page">
+  <div class="card auth-card" style="text-align:center;">
+    <div class="brand"><span class="logo">📱</span> FB Automation</div>
+    <div style="font-size:2.6rem; margin:6px 0 10px;">⏳</div>
+    <h1>অ্যাডমিনের অ্যাপ্রুভালের অপেক্ষায়</h1>
+    <div class="sub" id="who"></div>
+    <p class="muted" style="font-size:.9rem; line-height:1.6; margin-bottom:18px;">
+      আপনার অ্যাকাউন্ট তৈরি হয়েছে। অ্যাডমিন ভেরিফাই করলেই আপনি সিস্টেম ব্যবহার করতে পারবেন।
+      এই পেজ নিজে থেকেই চেক করতে থাকবে।
+    </p>
+    <div class="row" style="justify-content:center;">
+      <button class="btn btn-ghost" onclick="check(true)">↻ আবার চেক করুন</button>
+      <button class="btn btn-ghost" onclick="logout()">লগআউট</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script>
+async function check(manual) {
+  try {
+    const me = await api('/auth/me');
+    $('who').textContent = `${me.name} (${me.email})`;
+    if (me.status === 'active') location.href = me.role === 'admin' ? '/admin' : '/app';
+    else if (manual) toast('এখনো অ্যাপ্রুভ হয়নি');
+  } catch (e) {
+    // Rejected / suspended accounts are logged out by the server
+    if (manual) toast(e.message);
+  }
+}
+check(false);
+setInterval(() => check(false), 20000);
+</script>
+</body>
+</html>

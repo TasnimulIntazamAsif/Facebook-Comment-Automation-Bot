@@ -39,6 +39,31 @@ class User(Base):
         return self.role == UserRole.ADMIN
 
 
+class RefreshToken(Base):
+    """Long-lived login session; only the SHA-256 of the token is stored"""
+    __tablename__ = "refresh_tokens"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)  # UTC
+    revoked_at = Column(DateTime, nullable=True)
+    user_agent = Column(String(255), nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+
+class PasswordResetToken(Base):
+    """One-time password reset link; only the SHA-256 of the token is stored"""
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)  # UTC
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+
 class AuditLog(Base):
     """Who did what: logins, approvals, campaign changes, runs"""
     __tablename__ = "audit_logs"
