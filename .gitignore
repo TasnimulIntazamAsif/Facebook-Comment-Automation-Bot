@@ -13,6 +13,8 @@ credentials*.json
 credentials*.txt
 *credential*
 secret*
+# code that encrypts stored keys, holds no secrets itself
+!app/services/secret_box.py
 *.pem
 *.key
 *.p12
