@@ -27,7 +27,7 @@
       <input class="input sm:!w-64" type="search" id="search" placeholder="🔍 Search name or email">
     </div>
     <div class="overflow-x-auto">
-      <table class="table">
+      <table class="table table-cards">
         <thead>
           <tr>
             <th class="!pl-5">User</th>
@@ -154,7 +154,7 @@ function render() {
     const method = [u.has_password ? 'Email' : '', u.google_linked ? 'Google' : ''].filter(Boolean).join(' + ') || '—';
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td class="!pl-5">
+      <td class="cell-full !pl-5">
         <div class="flex items-center gap-3">
           <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">${escapeHtml((u.name || u.email).trim().charAt(0).toUpperCase())}</span>
           <div class="min-w-0">
@@ -163,7 +163,7 @@ function render() {
           </div>
         </div>
       </td>
-      <td><span class="badge ${cls}">${label}</span>${u.status_reason ? `<div class="hint">${escapeHtml(u.status_reason)}</div>` : ''}</td>
+      <td class="cell-main"><span class="badge ${cls}">${label}</span>${u.status_reason ? `<div class="hint">${escapeHtml(u.status_reason)}</div>` : ''}</td>
       <td class="hidden md:table-cell muted">${method}</td>
       <td class="hidden lg:table-cell whitespace-nowrap muted">${fmtDate(u.created_at)}</td>
       <td class="hidden lg:table-cell whitespace-nowrap muted">${fmtDate(u.last_login_at)}</td>

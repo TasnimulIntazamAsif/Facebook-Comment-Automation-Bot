@@ -126,18 +126,34 @@ class PostActionResponse(BaseModel):
     created_at: datetime
 
 
+class DeviceGroup(BaseModel):
+    """A name for the phones in one IP range"""
+    name: str = Field(..., max_length=40)
+    range: str = Field(..., max_length=50, description="192.168.2.0/24, 192.168.2.x or 192.168.2.10-50")
+
+
+class DeviceInfo(BaseModel):
+    group: Optional[str] = None
+    label: str
+
+
 # Config device list update
 class DeviceListUpdate(BaseModel):
     devices: List[str]
+    device_groups: Optional[List[DeviceGroup]] = Field(None, max_length=100, description="Leave out to keep the saved groups")
 
 
 class DeviceListUpdateResponse(BaseModel):
     devices: List[str]
+    device_groups: List[DeviceGroup] = []
+    device_info: Dict[str, DeviceInfo] = {}
 
 
 # App config
 class AppConfig(BaseModel):
     devices: List[str] = []
+    device_groups: List[DeviceGroup] = []
+    device_info: Dict[str, DeviceInfo] = {}  # serial -> group and display name
     facebook_package: Optional[str] = None
     default_post_url: Optional[str] = None
     app_launch_wait: Optional[int] = None
@@ -159,6 +175,15 @@ class AdbDevice(BaseModel):
 class AdbDevicesResponse(BaseModel):
     devices: List[AdbDevice]
     error: Optional[str] = None
+
+
+class AdbConnectDevice(BaseModel):
+    serial: str
+    connected: bool
+
+
+class AdbConnectResponse(BaseModel):
+    devices: List[AdbConnectDevice]
 
 
 class FbLoginDevice(BaseModel):

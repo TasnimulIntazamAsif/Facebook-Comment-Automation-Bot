@@ -27,7 +27,7 @@
       <input class="input sm:!w-64" type="search" id="search" placeholder="🔍 User, name or link">
     </div>
     <div class="overflow-x-auto">
-      <table class="table">
+      <table class="table table-cards">
         <thead>
           <tr>
             <th class="!pl-5">Campaign</th>
@@ -102,15 +102,15 @@ async function load() {
 
     $('rows').innerHTML = res.campaigns.map(c => `
       <tr class="cursor-pointer" onclick="location.href='/admin/campaigns/${c.id}'">
-        <td class="!pl-5">
+        <td class="cell-full !pl-5">
           <a href="/admin/campaigns/${c.id}" class="font-semibold text-slate-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-400">${escapeHtml(c.title || 'Campaign #' + c.id)}</a>
-          <div class="max-w-xs truncate text-xs muted">${escapeHtml(c.post_url)}</div>
+          <div class="truncate text-xs muted md:max-w-48 lg:max-w-xs">${escapeHtml(c.post_url)}</div>
         </td>
-        <td>
+        <td class="cell-full">
           <div class="text-sm">${escapeHtml(c.user ? c.user.name : '—')}</div>
-          <div class="text-xs muted">${escapeHtml(c.user ? c.user.email : '')}</div>
+          <div class="text-xs wrap-anywhere muted">${escapeHtml(c.user ? c.user.email : '')}</div>
         </td>
-        <td>${campaignBadge(c.status)}</td>
+        <td class="cell-main">${campaignBadge(c.status)}</td>
         <td class="hidden md:table-cell"><div class="flex flex-wrap gap-1">${actionChips(c.requested_actions)}</div>
           ${c.requested_quantity ? `<div class="mt-1 text-xs muted">~${c.requested_quantity} accounts</div>` : ''}</td>
         <td class="!pr-5 whitespace-nowrap text-right text-xs muted" title="${escapeHtml(fmtDate(c.updated_at))}">${timeAgo(c.updated_at)}</td>

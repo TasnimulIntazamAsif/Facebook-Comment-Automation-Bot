@@ -20,6 +20,12 @@
     "192.168.2.93:5555",
     "192.168.2.94:5555"
   ],
+  "device_groups": [
+    {
+      "name": "Group A",
+      "range": "192.168.2.0/24"
+    }
+  ],
   "facebook_package": "com.facebook.katana",
   "default_post_url": "https://www.facebook.com/share/p/1bJCVNe1hA/",
   "app_launch_wait": 5,

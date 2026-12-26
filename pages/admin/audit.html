@@ -43,7 +43,7 @@
       </div>
     </div>
     <div class="overflow-x-auto">
-      <table class="table">
+      <table class="table table-cards">
         <thead>
           <tr>
             <th class="!pl-5 w-44">When</th>
@@ -104,11 +104,11 @@ async function load() {
         ? (e.target_link ? `<a href="${escapeHtml(e.target_link)}">${escapeHtml(e.target_label)}</a>` : escapeHtml(e.target_label))
         : '<span class="muted">—</span>';
       return `<tr>
-        <td class="!pl-5 whitespace-nowrap text-xs"><div class="text-slate-800 dark:text-slate-200">${fmtDate(e.at)}</div><div class="muted">${timeAgo(e.at)}</div></td>
-        <td>${e.actor ? `<div class="font-medium">${escapeHtml(e.actor.name)}</div><div class="text-xs muted">${escapeHtml(e.actor.email)}</div>` : '<span class="badge badge-muted">System</span>'}</td>
+        <td class="cell-full !pl-5 text-xs md:whitespace-nowrap"><div class="text-slate-800 dark:text-slate-200">${fmtDate(e.at)}</div><div class="muted">${timeAgo(e.at)}</div></td>
+        <td class="cell-full">${e.actor ? `<div class="font-medium">${escapeHtml(e.actor.name)}</div><div class="text-xs wrap-anywhere muted">${escapeHtml(e.actor.email)}</div>` : '<span class="badge badge-muted">System</span>'}</td>
         <td><span class="badge ${ACTION_COLORS[group] || 'badge-muted'}" title="${escapeHtml(e.action)}">${escapeHtml(e.action_label)}</span></td>
-        <td class="text-sm">${target}</td>
-        <td class="!pr-5 max-w-xs break-words text-xs muted">${escapeHtml(e.detail || '')}</td>
+        <td class="cell-main text-sm wrap-anywhere">${target}</td>
+        <td class="cell-full !pr-5 max-w-xs text-xs wrap-anywhere muted">${escapeHtml(e.detail || '')}</td>
       </tr>`;
     }).join('');
     $('empty').classList.toggle('hidden', res.items.length > 0);

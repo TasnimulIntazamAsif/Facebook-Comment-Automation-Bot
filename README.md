@@ -184,6 +184,19 @@ Stop the server with `Ctrl + C`. It listens on all network interfaces, so other 
 4. **Admin:** approved campaigns appear under *Approved, ready to run*. Open one and press **▶️ Start now**, or **⏰ Start at …** if the plan has a start time. Watch the progress and per-phone results; use **⏹ Stop** or **↻ Retry failed & skipped** (it opens a device picker) as needed. If it can't be done, tell the user with **✉️ Message user**.
 5. **User:** sees the progress as counts and gets an email when it starts and when it finishes.
 
+### Device groups (phones in several IP ranges)
+
+Each IP range gets a group with its own name, e.g. *Office A* = `192.168.2.0/24` (19 phones) and *Office B* = `192.168.5.0/24` (15 phones). Phones are named after their group and the last part of their IP: `Office A-73`.
+
+**Add a range:** log in as admin → **Automation** → **Device groups** → **+ Group**, enter a name and range, then press **+ Add phones** and type the last numbers of the IPs (`10-24, 30`). This saves the list and runs `adb connect` on every phone. **🔌 Connect all** does that again, e.g. after a PC restart.
+
+**Mix groups in a campaign:** when a user asks for 25 accounts, **Select 25 online** takes turns between the groups (13 + 12), using free phones first. To choose the split yourself, type a number for each group.
+
+- Ranges can be `192.168.5.0/24`, `192.168.5.x` or `192.168.5.10-50`. Names must be different and ranges must not overlap.
+- Phones are identified by their full IP, so two ranges never clash. Two separate networks that both use the **same** range (e.g. both `192.168.2.x`) can't be used together: change the range on one of the routers.
+- This PC must be able to reach the new range (`Test-NetConnection 192.168.5.10 -Port 5555`), and wireless ADB must be on for each phone.
+- Groups are stored in `config.json` under `device_groups`. Users never see groups or phones.
+
 ### Using the automation panel
 
 1. Log in as admin → **Automation**.

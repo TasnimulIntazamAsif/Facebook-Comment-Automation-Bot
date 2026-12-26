@@ -68,11 +68,24 @@
 
   <!-- Device config -->
   <section class="card">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-3">
+      <h2 class="card-title !mb-0">🗂️ Device groups</h2>
+      <div class="flex flex-wrap gap-1.5">
+        <button class="btn btn-secondary btn-sm" onclick="addGroup()">+ Group</button>
+        <button class="btn btn-primary btn-sm" onclick="saveDevices()">💾 Save Config</button>
+      </div>
+    </div>
+    <p class="hint mb-3">One group per IP range. Phones are named after their group, e.g. "Office A-73". Ranges: 192.168.5.0/24, 192.168.5.x or 192.168.5.10-50.</p>
+    <div class="space-y-2" id="groupRows"></div>
+  </section>
+
+  <section class="card">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h2 class="card-title !mb-0">🖥️ Devices</h2>
       <div class="flex flex-wrap gap-1.5">
         <button class="btn btn-secondary btn-sm" id="selToggleBtn" onclick="toggleSelectAll()">☑ Select all</button>
         <button class="btn btn-secondary btn-sm" onclick="refreshAdb()">↻ ADB Refresh</button>
+        <button class="btn btn-secondary btn-sm" id="connectBtn" onclick="connectAll()">🔌 Connect all</button>
         <button class="btn btn-secondary btn-sm" onclick="checkFbLogin()">🔐 FB Login Check</button>
         <button class="btn btn-secondary btn-sm" id="kbBtn" onclick="checkKeyboard()">⌨️ Bangla keyboard</button>
         <button class="btn btn-secondary btn-sm" onclick="addMissingOnline()">+ Add online devices</button>
@@ -81,7 +94,7 @@
       </div>
     </div>
     <div class="-mx-5 overflow-x-auto">
-      <table class="table">
+      <table class="table table-cards">
         <thead>
           <tr>
             <th class="w-10 !pl-5"><input class="checkbox" type="checkbox" id="headCheck" onchange="toggleAllFromHeader(this.checked)"></th>
@@ -156,7 +169,7 @@
   <section class="card">
     <h2 class="card-title">📋 Results (latest run)</h2>
     <div class="-mx-5 overflow-x-auto">
-      <table class="table">
+      <table class="table table-cards">
         <thead>
           <tr><th class="!pl-5">Device</th><th>👍 Like</th><th>💬 Comment</th><th>↗️ Share</th><th class="!pr-5">Error</th></tr>
         </thead>
@@ -170,8 +183,11 @@
 <div class="toast" id="toast"></div>
 
 <script src="/static/js/app.js"></script>
+<script src="/static/js/devices.js"></script>
 <script>
-let devices = [];          // {serial, name, comment}
+let devices = [];          // {serial, comment}
+let groups = [];           // {name, range}
+let info = {};             // serial -> {group, label}, as last saved
 let adbOnline = new Set();
 let polling = false;
 function renderDevices() {
@@ -192,17 +208,81 @@ function renderDevices() {
                   : '';
     tr.innerHTML = `
       <td class="!pl-5"><input class="checkbox" type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateHeadCheck()"></td>
-      <td class="muted">${i + 1}</td>
-      <td><input class="input font-mono !py-2 text-xs" type="text" value="${escapeHtml(d.serial)}" onchange="devices[${i}].serial=this.value"></td>
-      <td><input class="input !py-2" type="text" value="${escapeHtml(d.name)}" placeholder="(optional)" onchange="devices[${i}].name=this.value"></td>
+      <td class="muted max-md:hidden">${i + 1}</td>
+      <td class="cell-full max-md:order-2"><input class="input font-mono !py-2 text-xs" type="text" aria-label="Device IP" value="${escapeHtml(d.serial)}" onchange="devices[${i}].serial=this.value"></td>
+      <td class="cell-main text-sm">${(info[d.serial.trim()] || {}).group ? escapeHtml(info[d.serial.trim()].label) : '<span class="muted">—</span>'}</td>
       <td class="whitespace-nowrap leading-relaxed"><span class="dot ${online ? 'on' : 'off'}"></span><span class="${online ? 'status-online' : 'status-offline'}">${online ? 'online' : 'offline'}</span>${fbBadge ? '<br>' + fbBadge : ''}${kbBadge ? '<br>' + kbBadge : ''}</td>
-      <td class="comment-col"><textarea class="input min-h-10 resize-y !py-2" rows="2" placeholder="Comment for this device (Bangla or English)..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
+      <td class="comment-col cell-full max-md:order-2"><textarea class="input min-h-10 resize-y !py-2" rows="2" placeholder="Comment for this device (Bangla or English)..." onchange="devices[${i}].comment=this.value">${escapeHtml(d.comment)}</textarea></td>
       <td class="!pr-5"><button class="del-btn" title="Remove device" onclick="devices.splice(${i},1);renderDevices()">✕</button></td>`;
     tb.appendChild(tr);
   });
   $('deviceEmpty').style.display = devices.length ? 'none' : 'block';
+  renderGroups();
   updateHeadCheck();
   syncActions();
+}
+
+const inGroup = g => devices.filter(d => g.saved && (info[d.serial.trim()] || {}).group === g.saved);
+
+function renderGroups() {
+  $('groupRows').innerHTML = groups.map((g, i) => {
+    const list = inGroup(g);
+    const on = list.filter(d => adbOnline.has(d.serial.trim())).length;
+    return `<div class="flex flex-wrap items-center gap-2 max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:p-3 dark:max-md:border-slate-800">
+      <input class="input !py-2 md:!w-44" type="text" maxlength="40" value="${escapeHtml(g.name)}" placeholder="Name, e.g. Office B" aria-label="Group name" onchange="groups[${i}].name=this.value">
+      <input class="input md:!w-52 font-mono !py-2 text-xs" type="text" maxlength="50" value="${escapeHtml(g.range)}" placeholder="192.168.5.0/24" aria-label="IP range" onchange="groups[${i}].range=this.value">
+      <span class="text-xs muted">${g.saved ? `${list.length} phones, ${on} online` : 'not saved yet'}</span>
+      <button class="btn btn-secondary btn-sm" onclick="addPhones(${i})">+ Add phones</button>
+      <button class="btn btn-secondary btn-sm" onclick="selectGroup(${i})" ${list.length ? '' : 'disabled'}>Select only these</button>
+      <button class="del-btn" title="Remove group (its phones stay in the list)" onclick="groups.splice(${i},1);renderGroups()">✕</button>
+    </div>`;
+  }).join('') || '<p class="text-sm muted">No groups yet. Click "+ Group".</p>';
+}
+
+function addGroup() {
+  groups.push({name: '', range: ''});
+  renderGroups();
+}
+
+function selectGroup(i) {
+  const list = new Set(inGroup(groups[i]));
+  devices.forEach(d => { d.selected = list.has(d); });
+  renderDevices();
+}
+
+/** Add several phones of one range at once from the last number of their IPs */
+async function addPhones(i) {
+  const g = groups[i];
+  const m = (g.range || '').trim().match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\./);
+  if (!g.name.trim() || !m) return toast('⚠️ Enter the group name and IP range first');
+  const text = prompt(`Phones in "${g.name}": the last number of each IP (${m[1]}.___)\nFor example: 10-24, 30`);
+  if (text === null) return;
+  let numbers;
+  try { numbers = parseNumbers(text); } catch (e) { return toast('⚠️ ' + e.message); }
+  const existing = new Set(devices.map(d => d.serial.trim()));
+  const added = numbers.map(n => `${m[1]}.${n}:5555`).filter(s => !existing.has(s));
+  const before = devices;
+  devices = devices.concat(added.map(serial => ({serial, comment: '', selected: false})));
+  if (!await saveDevices()) { devices = before; return renderDevices(); }
+  if (added.length) await connectAll();
+}
+
+async function connectAll() {
+  const btn = $('connectBtn');
+  btn.disabled = true;
+  toast('🔌 Connecting to the saved phones...');
+  try {
+    const res = await api('/api/admin/adb/connect', {method: 'POST'});
+    const failed = res.devices.filter(d => !d.connected).map(d => d.serial);
+    await refreshAdb();
+    toast(failed.length ? `🔌 ${res.devices.length - failed.length} connected, ${failed.length} failed: ${failed.join(', ')}` : `🔌 All ${res.devices.length} phones connected`);
+  } catch (e) { toast('Connect error: ' + e.message); }
+  finally { btn.disabled = false; }
+}
+
+function useConfig(cfg) {
+  groups = (cfg.device_groups || []).map(g => ({...g, saved: g.name}));
+  info = cfg.device_info || {};
 }
 
 function updateHeadCheck() {
@@ -225,7 +305,7 @@ function toggleAllFromHeader(checked) {
 }
 
 function addDeviceRow() {
-  devices.push({serial: '192.168.2.X:5555', name: '', comment: ''});
+  devices.push({serial: '192.168.2.X:5555', comment: ''});
   renderDevices();
 }
 
@@ -300,7 +380,7 @@ async function addMissingOnline() {
     const existing = new Set(devices.map(d => d.serial.trim()));
     let added = 0;
     for (const s of online) {
-      if (!existing.has(s)) { devices.push({serial: s, name: '', comment: ''}); added++; }
+      if (!existing.has(s)) { devices.push({serial: s, comment: ''}); added++; }
     }
     adbOnline = new Set(online);
     renderDevices();
@@ -311,13 +391,14 @@ async function addMissingOnline() {
 async function saveDevices() {
   try {
     const list = devices.map(d => d.serial.trim()).filter(Boolean);
-    await api('/api/admin/config/devices', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({devices: list})
+    const saved = await api('/api/admin/config/devices', {
+      json: {devices: list, device_groups: groups.map(g => ({name: g.name, range: g.range}))}
     });
-    toast(`💾 ${list.length} devices saved to config.json`);
-  } catch (e) { toast('Save error: ' + e.message); }
+    useConfig(saved);
+    renderDevices();
+    toast(`💾 ${saved.devices.length} devices and ${groups.length} groups saved`);
+    return true;
+  } catch (e) { toast('Save error: ' + e.message); return false; }
 }
 
 const ACTIONS = ['like', 'comment', 'share'];
@@ -511,11 +592,11 @@ function renderResults(rows) {
     const commentTitle = a.comment && a.comment.text ? ` title="${escapeHtml(a.comment.text)}"` : '';
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td class="!pl-5 font-mono text-xs muted">${escapeHtml(ip)}</td>
-      <td>${badge(a.like)}</td>
-      <td${commentTitle}>${badge(a.comment)}</td>
-      <td>${badge(a.share)}</td>
-      <td class="!pr-5 text-xs text-rose-600 dark:text-rose-400">${escapeHtml(errors)}</td>`;
+      <td class="cell-full !pl-5">${deviceNameHtml(ip, info)}</td>
+      <td class="max-md:flex-1" data-label="👍 Like">${badge(a.like)}</td>
+      <td class="max-md:flex-1" data-label="💬 Comment"${commentTitle}>${badge(a.comment)}</td>
+      <td class="max-md:flex-1" data-label="↗️ Share">${badge(a.share)}</td>
+      <td class="cell-full !pr-5 text-xs text-rose-600 dark:text-rose-400">${escapeHtml(errors)}</td>`;
     tb.appendChild(tr);
   }
 }
@@ -561,7 +642,8 @@ restoreSettings();
     await initPage();
     const cfg = await api('/api/admin/config');
     $('postUrl').value = cfg.default_post_url || '';
-    devices = (cfg.devices || []).map(s => ({serial: s, name: '', comment: ''}));
+    useConfig(cfg);
+    devices = (cfg.devices || []).map(s => ({serial: s, comment: ''}));
     await refreshAdb();
     const [st, rows] = await Promise.all([api('/api/admin/automation/status'), api('/api/admin/actions')]);
     renderResults(rows);

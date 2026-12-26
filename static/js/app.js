@@ -99,6 +99,18 @@ function setNavCount(id, n) {
   if (!el) return;
   el.textContent = n;
   el.style.display = n ? 'inline' : 'none';
+  // on phones the links are inside the menu, so the menu button shows that something is waiting
+  const dot = $('menuDot');
+  if (dot) dot.classList.toggle('hidden', ![...document.querySelectorAll('#mainNav .nav-count')].some(c => c.style.display !== 'none'));
+}
+
+function toggleMenu(open) {
+  const nav = $('mainNav');
+  if (!nav) return;
+  const show = open === undefined ? nav.classList.contains('hidden') : open;
+  nav.classList.toggle('hidden', !show);
+  nav.classList.toggle('flex', show);
+  $('menuBtn').setAttribute('aria-expanded', show);
 }
 
 /** Render the top bar. links: [{href, label, id?}] */
@@ -109,18 +121,23 @@ function renderTopbar(me, links) {
   const initial = escapeHtml((me.name || me.email || '?').trim().charAt(0).toUpperCase());
   bar.innerHTML = `
     <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+      <button type="button" class="btn btn-ghost btn-icon relative -ml-2 lg:hidden" id="menuBtn" onclick="toggleMenu()" aria-label="Menu" aria-controls="mainNav" aria-expanded="false">
+        <svg class="size-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+        <span id="menuDot" class="absolute top-1 right-1 hidden size-2 rounded-full bg-rose-500"></span>
+      </button>
       <a href="/" class="flex items-center gap-2.5 font-bold text-slate-900 hover:text-slate-900 dark:text-white dark:hover:text-white">
         <span class="logo">📱</span><span class="hidden sm:inline">FB Automation</span>
       </a>
-      <nav class="order-last -mx-1 flex w-full gap-0.5 overflow-x-auto px-1 lg:order-none lg:mx-0 lg:w-auto lg:px-0">
+      <nav id="mainNav" class="order-last hidden w-full flex-col gap-0.5 border-t border-slate-200 pt-2 lg:order-none lg:flex lg:w-auto lg:flex-row lg:border-0 lg:pt-0 dark:border-slate-800">
         ${links.map(l => `<a href="${l.href}" class="nav-link ${isActiveLink(l.href, here, links) ? 'active' : ''}">${escapeHtml(l.label)}${l.id ? `<span class="nav-count" id="${l.id}" style="display:none"></span>` : ''}</a>`).join('')}
+        <button type="button" class="nav-link cursor-pointer text-left lg:hidden" onclick="logout()">🚪 Log out</button>
       </nav>
       <div class="ml-auto flex items-center gap-1.5">
         <div class="relative" id="bellWrap">
           <button type="button" class="btn btn-ghost btn-icon relative" id="bellBtn" onclick="toggleBell(event)" aria-label="Notifications" aria-expanded="false" title="Notifications">
             🔔<span id="bellCount" class="nav-count absolute -top-0.5 -right-0.5 !ml-0" style="display:none"></span>
           </button>
-          <div id="bellPanel" class="card absolute right-0 z-50 mt-2 hidden w-80 max-w-[90vw] !p-0 shadow-xl" role="dialog" aria-label="Notifications">
+          <div id="bellPanel" class="card absolute right-0 z-50 mt-2 hidden w-80 !p-0 shadow-xl max-sm:fixed max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto" role="dialog" aria-label="Notifications">
             <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
               <span class="text-sm font-semibold text-slate-900 dark:text-white">Notifications</span>
               <button type="button" class="text-xs font-medium text-brand-600 hover:underline dark:text-brand-400" onclick="markAllRead()">Mark all read</button>
@@ -132,7 +149,7 @@ function renderTopbar(me, links) {
         <a href="/account" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" title="${escapeHtml(me.name)} (${escapeHtml(me.email)}) - Account">
           <span class="inline-flex size-8 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">${initial}</span>
         </a>
-        <button class="btn btn-secondary btn-sm" onclick="logout()">Log out</button>
+        <button class="btn btn-secondary btn-sm max-lg:hidden" onclick="logout()">Log out</button>
       </div>
     </div>`;
   document.body.prepend(bar);
@@ -186,6 +203,7 @@ async function loadBell() {
 function toggleBell(ev) {
   ev.stopPropagation();
   const panel = $('bellPanel');
+  toggleMenu(false);
   const open = panel.classList.toggle('hidden') === false;
   $('bellBtn').setAttribute('aria-expanded', open);
   if (open) loadBell();
@@ -203,6 +221,8 @@ async function markAllRead() {
 }
 
 document.addEventListener('click', e => {
+  const nav = $('mainNav');
+  if (nav && nav.classList.contains('flex') && !nav.contains(e.target) && !$('menuBtn').contains(e.target)) toggleMenu(false);
   const panel = $('bellPanel');
   if (panel && !panel.classList.contains('hidden') && !$('bellWrap').contains(e.target)) {
     panel.classList.add('hidden');
@@ -210,6 +230,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') toggleMenu(false);
   if (e.key === 'Escape' && $('bellPanel') && !$('bellPanel').classList.contains('hidden')) {
     $('bellPanel').classList.add('hidden');
     $('bellBtn').setAttribute('aria-expanded', 'false');

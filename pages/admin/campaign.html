@@ -50,7 +50,7 @@
           <span class="text-xs muted" id="runHistory"></span>
         </div>
         <div class="-mx-5 max-h-[28rem] overflow-auto border-y border-slate-200 dark:border-slate-800">
-          <table class="table">
+          <table class="table table-cards">
             <thead class="sticky top-0 z-10 bg-white dark:bg-slate-900">
               <tr><th class="!pl-5">Device</th><th>👍 Like</th><th>💬 Comment</th><th>↗️ Share</th><th class="!pr-5">Notes</th></tr>
             </thead>
@@ -60,7 +60,7 @@
       </div>
     </section>
 
-    <div class="grid gap-5 lg:grid-cols-3">
+    <div class="grid gap-5 *:min-w-0 lg:grid-cols-3">
       <div class="space-y-5 lg:col-span-2">
 
         <!-- User request -->
@@ -117,6 +117,7 @@
           <div class="mt-6 mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-200">Devices <span class="font-normal muted" id="deviceCount"></span></h3>
             <div class="flex flex-wrap gap-1.5">
+              <button class="btn btn-secondary btn-sm md:hidden" onclick="selectDevices('all')">Select all</button>
               <button class="btn btn-secondary btn-sm" onclick="selectDevices('online')">Select online</button>
               <button class="btn btn-secondary btn-sm" id="selectQtyBtn" onclick="selectDevices('qty')"></button>
               <button class="btn btn-secondary btn-sm" onclick="selectDevices('none')">Clear</button>
@@ -124,13 +125,17 @@
               <button class="btn btn-primary btn-sm" id="aiBtn" onclick="rephraseAll()">🤖 Rephrase with AI</button>
             </div>
           </div>
+          <div class="mb-3 hidden rounded-lg border border-slate-200 p-3 dark:border-slate-800" id="groupBox">
+            <p class="hint mb-2">How many phones to use from each group</p>
+            <div class="flex flex-wrap gap-4" id="groupRows"></div>
+          </div>
           <div class="mb-3 flex flex-wrap items-center gap-2" id="aiRow">
             <input class="input !w-auto grow !py-1.5 text-sm" type="text" id="aiNote" maxlength="500"
                    placeholder="AI style note (optional), e.g. short and friendly, mention the Eid offer">
             <span class="text-xs muted" id="aiStatus"></span>
           </div>
           <div class="-mx-5 max-h-[28rem] overflow-auto border-y border-slate-200 dark:border-slate-800">
-            <table class="table">
+            <table class="table table-cards">
               <thead class="sticky top-0 z-10 bg-white dark:bg-slate-900">
                 <tr>
                   <th class="w-10 !pl-5"><input class="checkbox" type="checkbox" id="headCheck" onchange="selectDevices(this.checked ? 'all' : 'none')"></th>
@@ -224,7 +229,7 @@
       </div>
     </div>
     <div class="-mx-5 max-h-96 overflow-auto border-y border-slate-200 dark:border-slate-800">
-      <table class="table">
+      <table class="table table-cards">
         <thead class="sticky top-0 z-10 bg-white dark:bg-slate-900">
           <tr><th class="w-10 !pl-5"></th><th class="min-w-40">Device</th><th class="w-24">ADB</th><th class="!pr-5">Notes</th></tr>
         </thead>
@@ -264,11 +269,14 @@
 </div>
 
 <script src="/static/js/app.js"></script>
+<script src="/static/js/devices.js"></script>
 <script>
 const id = pathId();
 let c = null;
 let devices = [];       // [{ip, selected, comment}]
 let online = new Set();
+let groups = [];        // [{name, range}]
+let info = {};          // device ip -> {group, label}
 
 let busy = {};          // device ip -> {label, campaign_id, kind}
 let worker = null;
@@ -321,10 +329,10 @@ function renderDevices() {
     const on = online.has(d.ip);
     return `<tr>
       <td class="!pl-5"><input class="checkbox" type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateCount()"></td>
-      <td class="font-mono text-xs">${escapeHtml(d.ip)}</td>
+      <td class="cell-main">${deviceNameHtml(d.ip, info)}</td>
       <td class="whitespace-nowrap"><span class="dot ${on ? 'on' : 'off'}"></span><span class="${on ? 'status-online' : 'status-offline'}">${on ? 'online' : 'offline'}</span>
         ${busy[d.ip] && busy[d.ip].campaign_id !== c.id ? `<div class="text-xs font-medium text-amber-600 dark:text-amber-400" title="Busy until that run ends">busy · ${escapeHtml(busy[d.ip].label)}</div>` : ''}</td>
-      <td class="comment-col !pr-5"><div class="flex gap-1.5">
+      <td class="comment-col cell-full !pr-5"><div class="flex gap-1.5">
         <input class="input !py-2" type="text" maxlength="1000" value="${escapeHtml(d.comment || '')}" placeholder="Comment for this device" oninput="devices[${i}].comment=this.value">
         <button class="btn btn-ghost btn-icon shrink-0" type="button" title="Rephrase this comment with AI" aria-label="Rephrase with AI" onclick="rephraseOne(${i})">↻</button>
       </div></td>
@@ -338,16 +346,44 @@ function updateCount() {
   const n = devices.filter(d => d.selected).length;
   $('deviceCount').textContent = `(${n} of ${devices.length} selected)`;
   $('headCheck').checked = devices.length > 0 && n === devices.length;
+  renderGroups();
+}
+
+/** One number box per device group; shown when there is more than one group to mix */
+function renderGroups() {
+  const names = groupNames(devices, groups);
+  $('groupBox').classList.toggle('hidden', names.length < 2);
+  $('groupRows').innerHTML = names.map((name, i) => {
+    const all = devices.filter(d => groupKey(d) === name);
+    const on = all.filter(d => online.has(d.ip));
+    const free = on.filter(d => !busy[d.ip] || busy[d.ip].campaign_id === c.id).length;
+    return `<label class="text-sm text-slate-800 dark:text-slate-200">
+      <span class="font-medium">${escapeHtml(name)}</span>
+      <span class="mt-1 flex items-center gap-2">
+        <input class="input !w-20 !py-1.5" type="number" min="0" max="${on.length}" value="${all.filter(d => d.selected).length}" onchange="pickInGroup(${i}, this.value)">
+        <span class="text-xs muted">of ${all.length} · ${on.length} online, ${free} free</span>
+      </span></label>`;
+  }).join('');
+}
+
+function pickInGroup(i, value) {
+  const name = groupNames(devices, groups)[i];
+  const want = Math.max(0, parseInt(value, 10) || 0);
+  const got = selectInGroup(devices, name, want, online, busy);
+  if (got < want) toast(`Only ${got} phones of ${name} are online`);
+  renderDevices();
 }
 
 function selectDevices(mode) {
   const qty = c.requested_quantity || 0;
-  let picked = 0;
-  devices.forEach(d => {
+  if (mode === 'qty') {
+    const got = selectMixed(devices, groupNames(devices, groups), qty, online, busy);
+    if (got < qty) toast(`Only ${got} of ${qty} phones are online`);
+  }
+  else devices.forEach(d => {
     if (mode === 'all') d.selected = true;
     else if (mode === 'none') d.selected = false;
     else if (mode === 'online') d.selected = online.has(d.ip);
-    else if (mode === 'qty') { d.selected = online.has(d.ip) && picked < qty; if (d.selected) picked++; }
   });
   renderDevices();
 }
@@ -453,7 +489,7 @@ function fillPlan(plan) {
   devices.forEach(d => { d.selected = d.ip in chosen; d.comment = chosen[d.ip] || ''; });
   // devices in the plan that are no longer configured still show, so nothing is lost silently
   (p.devices || []).filter(d => !devices.some(x => x.ip === d.device_ip))
-    .forEach(d => devices.push({ip: d.device_ip, selected: true, comment: d.comment || ''}));
+    .forEach(d => devices.push({ip: d.device_ip, group: null, selected: true, comment: d.comment || ''}));
   document.querySelector(`input[name=gapMode][value=${p.spread_minutes ? 'spread' : 'delay'}]`).checked = true;
   if (p.spread_minutes) $('spreadMin').value = p.spread_minutes;
   if (p.device_delay_min != null) $('gapMin').value = p.device_delay_min;
@@ -590,9 +626,9 @@ function renderResults(res) {
   $('resultRows').innerHTML = Object.entries(byIp).map(([ip, a]) => {
     const notes = Object.values(a).filter(r => r.error && r.status !== 'success').map(r => `${r.action}: ${r.error}`).join(' | ');
     return `<tr>
-      <td class="!pl-5 font-mono text-xs">${escapeHtml(ip)}</td>
-      <td>${cell(a.like)}</td><td>${cell(a.comment)}</td><td>${cell(a.share)}</td>
-      <td class="!pr-5 text-xs text-rose-600 dark:text-rose-400">${escapeHtml(notes)}</td></tr>`;
+      <td class="cell-full !pl-5">${deviceNameHtml(ip, info)}</td>
+      <td class="max-md:flex-1" data-label="👍 Like">${cell(a.like)}</td><td class="max-md:flex-1" data-label="💬 Comment">${cell(a.comment)}</td><td class="max-md:flex-1" data-label="↗️ Share">${cell(a.share)}</td>
+      <td class="cell-full !pr-5 text-xs text-rose-600 dark:text-rose-400">${escapeHtml(notes)}</td></tr>`;
   }).join('');
   $('runHistory').textContent = `${res.runs.length} run${res.runs.length > 1 ? 's' : ''}`;
   busy = res.busy_devices || busy;
@@ -685,10 +721,10 @@ function renderRetry() {
       : d.available ? '' : '<span class="text-xs muted">Already done on this post</span>';
     return `<tr class="${d.available ? '' : 'opacity-50'}">
       <td class="!pl-5"><input class="checkbox" type="checkbox" aria-label="${escapeHtml(ip)}" ${retrySel.has(ip) ? 'checked' : ''} ${d.available ? '' : 'disabled'} onchange="toggleRetry(${i}, this.checked)"></td>
-      <td class="font-mono text-xs">${escapeHtml(ip)}</td>
+      <td class="cell-main">${deviceNameHtml(ip, info)}</td>
       <td class="whitespace-nowrap"><span class="dot ${on ? 'on' : 'off'}"></span><span class="${on ? 'status-online' : 'status-offline'}">${on ? 'online' : 'offline'}</span>
         ${busy[ip] ? `<div class="text-xs font-medium text-amber-600 dark:text-amber-400" title="Busy until that run ends">busy · ${escapeHtml(busy[ip].label)}</div>` : ''}</td>
-      <td class="!pr-5">${note}</td></tr>`;
+      <td class="cell-full !pr-5">${note}</td></tr>`;
   }).join('');
   $('retryCount').textContent = `${retrySel.size} of ${need} selected`;
   $('retryBtn').disabled = retrySel.size !== need;
@@ -795,7 +831,9 @@ async function reject() {
       api('/api/admin/device-locks').catch(() => ({})),
       api('/api/admin/worker').catch(() => null),
     ]);
-    devices = (cfg.devices || []).map(ip => ({ip, selected: false, comment: ''}));
+    groups = cfg.device_groups || [];
+    info = cfg.device_info || {};
+    devices = (cfg.devices || []).map(ip => ({ip, group: (info[ip] || {}).group || null, selected: false, comment: ''}));
     online = new Set((adb.devices || []).filter(d => d.state === 'online').map(d => d.serial));
     busy = locks;
     worker = w;

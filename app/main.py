@@ -25,7 +25,7 @@ from app.models import Device, Comment, AutomationRun, PostAction
 from app.schemas import *
 from app.automation.engine import EnhancedFacebookCommentBot
 from app.services.users import ensure_first_admin
-from app.services.devices import load_config, save_config
+from app.services.devices import clean_groups, configured_devices, device_info, load_config, save_config
 from app.services.runs import (
     Heartbeat, acquire_devices, busy_devices, describe_busy, ensure_devices, release_devices, release_stale_locks,
 )
@@ -173,17 +173,23 @@ admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)]
 
 @admin_api.get("/config", response_model=AppConfig, tags=["Config"])
 async def get_config():
-    """Get current app configuration (config.json contents)"""
-    return load_config()
+    """Get current app configuration (config.json contents, plus each phone's group and display name)"""
+    cfg = load_config()
+    return {**cfg, "device_groups": cfg.get("device_groups") or [], "device_info": device_info(cfg)}
 
 
 @admin_api.post("/config/devices", response_model=DeviceListUpdateResponse, tags=["Config"])
 async def update_config_devices(payload: DeviceListUpdate):
-    """Update the device list in config.json"""
+    """Update the device list (and the device groups, if given) in config.json"""
     cfg = load_config()
-    cfg["devices"] = payload.devices
+    cfg["devices"] = list(dict.fromkeys(d.strip() for d in payload.devices if d.strip()))
+    if payload.device_groups is not None:
+        try:
+            cfg["device_groups"] = clean_groups([g.model_dump() for g in payload.device_groups])
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     save_config(cfg)
-    return {"devices": cfg["devices"]}
+    return {"devices": cfg["devices"], "device_groups": cfg.get("device_groups") or [], "device_info": device_info(cfg)}
 
 
 # ==================== ADB Device Management ====================
@@ -311,6 +317,17 @@ async def check_fb_login():
     with ThreadPoolExecutor(max_workers=8) as executor:
         results = list(executor.map(check_one, serials))
     return {"devices": results}
+
+
+@admin_api.post("/adb/connect", response_model=AdbConnectResponse, tags=["ADB"])
+def connect_devices():
+    """`adb connect` every configured phone, e.g. after adding a new IP range or restarting the PC"""
+    if not bot:
+        raise HTTPException(status_code=503, detail="Bot not initialized")
+    serials = [s for s in configured_devices() if ":" in s]
+    with ThreadPoolExecutor(max_workers=12) as executor:
+        connected = list(executor.map(bot.connect_device, serials))
+    return {"devices": [{"serial": s, "connected": ok} for s, ok in zip(serials, connected)]}
 
 
 @admin_api.get("/adb/keyboard", response_model=KeyboardStatusResponse, tags=["ADB"])
