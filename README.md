@@ -279,7 +279,7 @@ Pick one way to run it on the server PC: **Windows with auto-start**, or **Docke
 
 ### Option A: Windows, starting automatically
 
-After the first-time setup above, register two scheduled tasks. They start the web server and the worker when you log in, and restart them within a minute if they crash:
+After the first-time setup above, register the scheduled tasks. They start the web server and the worker when you log in, restart them within a minute if they crash, and back up the database every day at 02:00:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\windows\install-autostart.ps1
@@ -287,7 +287,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\install-autostart.ps1
 powershell -ExecutionPolicy Bypass -File scripts\windows\install-autostart.ps1 -AtStartup
 ```
 
-Start them right away with `Start-ScheduledTask -TaskName 'FB Automation - Web'` (and `... - Worker`). Remove them with `scripts\windows\uninstall-autostart.ps1`. The scripts `start-web.ps1` and `start-worker.ps1` can also be run by hand.
+Start them right away with `Start-ScheduledTask -TaskName 'FB Automation - Web'` (and `... - Worker`). Remove all three with `scripts\windows\uninstall-autostart.ps1`. The scripts `start-web.ps1` and `start-worker.ps1` can also be run by hand.
 
 Phones on ADB over Wi-Fi are reconnected automatically (`adb connect`) the first time a run needs them, so a PC restart doesn't need manual `adb connect`.
 
@@ -309,7 +309,7 @@ docker compose down                               # stop
 
 ### Database backups
 
-`scripts\windows\backup-db.ps1` saves the database in `DATABASE_URL` to `backups\` and keeps the newest 14. It needs `pg_dump`: install the **PostgreSQL command line tools** (from the PostgreSQL installer, "Command Line Tools" only), or pass its path with `-PgDump`. Schedule it daily with Task Scheduler. Restore with:
+`scripts\windows\backup-db.ps1` saves the database in `DATABASE_URL` to `backups\` and keeps the newest 14. The auto-start install schedules it daily at 02:00. It uses `pg_dump` if installed (the **PostgreSQL command line tools**, same major version as the server or newer); otherwise it runs `pg_dump` from the `postgres:18-alpine` Docker image (Docker Desktop must be running; use `-PgImage` for another server version). Restore with:
 
 ```powershell
 pg_restore --clean --if-exists --dbname "<DATABASE_URL>" backups\fb_automation_<date>.dump
