@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard · Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+<style>
+  /* Chart roles. Series colours are the validated reference palette (slots 1-3), stepped for each surface. */
+  .viz-root {
+    --surface: #ffffff;
+    --series-1: #257de0;   /* likes */
+    --series-2: #f47230;   /* comments */
+    --series-3: #00b894;   /* shares */
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --ink-2: #64748b;
+  }
+  html.dark .viz-root {
+    --surface: #0f172a;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --grid: #1e293b;
+    --axis: #334155;
+    --ink-2: #94a3b8;
+  }
+  .viz-root svg text { font-variant-numeric: tabular-nums; }
+  .col-hit { cursor: default; outline: none; }
+  .viz-tooltip { pointer-events: none; }
+</style>
+</head>
+<body>
+<main class="mx-auto max-w-6xl px-4 py-8">
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="page-title">📊 Dashboard</h1>
+      <p class="page-sub" id="updated">&nbsp;</p>
+    </div>
+    <button class="btn btn-secondary btn-sm" onclick="load()">↻ Refresh</button>
+  </div>
+
+  <div class="alert alert-error" id="workerWarn"></div>
+
+  <!-- Headline numbers -->
+  <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5" id="tiles"></div>
+
+  <div class="grid gap-5 lg:grid-cols-3">
+    <!-- Chart -->
+    <section class="card viz-root lg:col-span-2">
+      <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900 dark:text-white">Successful actions, last 7 days</h2>
+          <p class="text-xs muted" id="weekNote"></p>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="viewToggle" onclick="toggleView()" aria-pressed="false">Table view</button>
+      </div>
+      <div class="mb-3 flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300" id="legend"></div>
+      <div id="chartWrap" class="relative">
+        <svg id="chart" class="block w-full" height="230" role="img" aria-labelledby="chartTitle"><title id="chartTitle">Successful likes, comments and shares per day for the last 7 days</title></svg>
+        <div id="tooltip" class="viz-tooltip card absolute z-10 hidden !px-3 !py-2 text-xs shadow-lg"></div>
+        <div id="chartEmpty" class="absolute inset-0 hidden items-center justify-center text-sm muted">No successful actions in the last 7 days yet</div>
+      </div>
+      <div id="tableWrap" class="hidden overflow-x-auto">
+        <table class="table">
+          <thead><tr><th>Day</th><th class="text-right">👍 Likes</th><th class="text-right">💬 Comments</th><th class="text-right">↗️ Shares</th><th class="text-right">Total</th></tr></thead>
+          <tbody id="chartTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Today -->
+    <section class="card">
+      <h2 class="card-title">Today</h2>
+      <div id="today" class="space-y-3"></div>
+      <h2 class="card-title mt-6">Top failure reasons <span class="text-xs font-normal normal-case tracking-normal muted">7 days</span></h2>
+      <ul id="reasons" class="space-y-2 text-sm"></ul>
+    </section>
+
+    <!-- Live campaigns -->
+    <section class="card lg:col-span-2">
+      <div class="mb-4 flex items-center justify-between gap-2">
+        <h2 class="card-title !mb-0">Running &amp; scheduled</h2>
+        <a href="/admin/campaigns?status=running" class="text-sm font-medium">All campaigns →</a>
+      </div>
+      <div id="live" class="space-y-5"></div>
+    </section>
+
+    <!-- Recent activity -->
+    <section class="card">
+      <div class="mb-4 flex items-center justify-between gap-2">
+        <h2 class="card-title !mb-0">Recent activity</h2>
+        <a href="/admin/audit" class="text-sm font-medium">Audit log →</a>
+      </div>
+      <ol id="recent" class="space-y-3 text-sm"></ol>
+    </section>
+  </div>
+</main>
+
+<script src="/static/js/app.js"></script>
+<script>
+const SERIES = [
+  {key: 'like', name: 'Likes', color: 'var(--series-1)'},
+  {key: 'comment', name: 'Comments', color: 'var(--series-2)'},
+  {key: 'share', name: 'Shares', color: 'var(--series-3)'},
+];
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let data = null;
+let showTable = false;
+
+function tile(label, value, sub, href, accent) {
+  return `<a href="${href}" class="card block !p-4 text-slate-800 transition hover:border-brand-300 hover:text-slate-800 dark:text-slate-200 dark:hover:border-brand-500/50 dark:hover:text-slate-200">
+    <div class="text-3xl font-bold ${accent}">${value}</div>
+    <div class="mt-1 text-sm font-medium">${label}</div>
+    ${sub ? `<div class="mt-0.5 text-xs muted">${sub}</div>` : ''}</a>`;
+}
+
+function renderTiles(d, online) {
+  const c = d.campaigns;
+  const today = Object.values(d.actions_today);
+  const done = today.reduce((s, a) => s + a.success, 0);
+  const failed = today.reduce((s, a) => s + a.failed, 0);
+  $('tiles').innerHTML =
+    tile('Need your attention', c.needs_attention || 0, 'Campaigns to plan, run or check', '/admin/campaigns', c.needs_attention ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white') +
+    tile('Running now', c.running || 0, `${c.scheduled || 0} scheduled`, '/admin/campaigns?status=running', 'text-brand-600 dark:text-brand-400') +
+    tile('Accounts waiting', d.users.pending, `${d.users.active} active users`, '/admin/users?status=pending', d.users.pending ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white') +
+    tile('Actions done today', done, failed ? `${failed} failed` : 'none failed', '/admin/campaigns?status=finished', 'text-emerald-600 dark:text-emerald-400') +
+    tile('Devices online', online == null ? '…' : `${online}/${d.devices.configured}`, `${d.devices.busy} busy right now`, '/admin', 'text-slate-900 dark:text-white');
+}
+
+// ---------- chart ----------
+
+function niceMax(v) {
+  if (v <= 4) return 4;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  const m = v / p;
+  // 2.5 steps are skipped so the scale always splits into whole numbers
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+
+function dayLabel(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  return d.toLocaleDateString(undefined, {weekday: 'short'}) + ' ' + d.getDate();
+}
+
+function el(name, attrs, parent) {
+  const node = document.createElementNS(SVG_NS, name);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+/** Bar with a 4px rounded data-end on top and a square base */
+function topRounded(x, y, w, h) {
+  const r = Math.min(4, h / 2, w / 2);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+function drawChart() {
+  const svg = $('chart');
+  [...svg.querySelectorAll(':scope > :not(title)')].forEach(n => n.remove());
+  const days = data.daily;
+  const totals = days.map(d => SERIES.reduce((s, ser) => s + d[ser.key], 0));
+  const empty = totals.every(t => t === 0);
+  $('chartEmpty').classList.toggle('hidden', !empty);
+  $('chartEmpty').classList.toggle('flex', empty);
+
+  const W = svg.clientWidth || 600, H = 230;
+  const m = {top: 10, right: 8, bottom: 28, left: 34};
+  const pw = W - m.left - m.right, ph = H - m.top - m.bottom;
+  const max = niceMax(Math.max(...totals, 1));
+  const y = v => m.top + ph - (v / max) * ph;
+
+  // recessive grid + y ticks; counts get whole-number ticks only
+  const ticks = [4, 5, 2, 1].find(t => Number.isInteger(max / t));
+  for (let i = 0; i <= ticks; i++) {
+    const v = (max / ticks) * i;
+    const yy = Math.round(y(v)) + 0.5;
+    el('line', {x1: m.left, x2: W - m.right, y1: yy, y2: yy, stroke: i === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1}, svg);
+    const t = el('text', {x: m.left - 8, y: yy + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--ink-2)'}, svg);
+    t.textContent = v;
+  }
+
+  const band = pw / days.length;
+  const bw = Math.min(24, band * 0.55);
+  const cols = [];
+  days.forEach((d, i) => {
+    const cx = m.left + band * i + band / 2;
+    const g = el('g', {class: 'col'}, svg);
+    let cursor = y(0);
+    const present = SERIES.filter(s => d[s.key] > 0);
+    present.forEach((s, j) => {
+      const h = (d[s.key] / max) * ph;
+      const isBottom = j === 0, isTop = j === present.length - 1;
+      const segH = Math.max(h - (isBottom ? 0 : 2), 1);   // 2px surface gap between stacked parts
+      const top = cursor - h;
+      if (isTop) el('path', {d: topRounded(cx - bw / 2, top, bw, segH), fill: s.color}, g);
+      else el('rect', {x: cx - bw / 2, y: top, width: bw, height: segH, fill: s.color}, g);
+      cursor -= h;
+    });
+    const lbl = el('text', {x: cx, y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--ink-2)'}, svg);
+    lbl.textContent = dayLabel(d.date);
+    // hit target: the whole band, bigger than the bar
+    const hit = el('rect', {x: m.left + band * i, y: m.top, width: band, height: ph, fill: 'transparent',
+                            class: 'col-hit', tabindex: 0, role: 'button',
+                            'aria-label': `${dayLabel(d.date)}: ${SERIES.map(s => `${d[s.key]} ${s.name.toLowerCase()}`).join(', ')}`}, svg);
+    cols.push(g);
+    const show = () => { cols.forEach(c => c.style.opacity = c === g ? 1 : 0.45); showTooltip(d, totals[i], cx); };
+    const hide = () => { cols.forEach(c => c.style.opacity = 1); $('tooltip').classList.add('hidden'); };
+    hit.addEventListener('pointerenter', show);
+    hit.addEventListener('pointerleave', hide);
+    hit.addEventListener('focus', show);
+    hit.addEventListener('blur', hide);
+  });
+}
+
+function showTooltip(d, total, cx) {
+  const tip = $('tooltip');
+  tip.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'mb-1 font-semibold text-slate-900 dark:text-white';
+  head.textContent = new Date(d.date + 'T00:00:00').toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'});
+  tip.appendChild(head);
+  SERIES.slice().reverse().forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2';
+    const key = document.createElement('span');
+    key.style.cssText = `display:inline-block;width:12px;height:2px;border-radius:1px;background:${s.color}`;
+    const val = document.createElement('b');
+    val.className = 'text-slate-900 dark:text-white';
+    val.textContent = d[s.key];
+    const name = document.createElement('span');
+    name.className = 'muted';
+    name.textContent = s.name;
+    row.append(key, val, name);
+    tip.appendChild(row);
+  });
+  const foot = document.createElement('div');
+  foot.className = 'mt-1 border-t border-slate-200 pt-1 muted dark:border-slate-700';
+  foot.textContent = `${total} total`;
+  tip.appendChild(foot);
+  tip.classList.remove('hidden');
+  const wrap = $('chartWrap').clientWidth;
+  const tw = tip.offsetWidth;
+  tip.style.left = Math.min(Math.max(cx - tw / 2, 0), wrap - tw) + 'px';
+  tip.style.top = '0px';
+}
+
+function renderLegend() {
+  $('legend').innerHTML = SERIES.map(s =>
+    `<span class="flex items-center gap-1.5"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${s.color}"></span>${s.name}</span>`).join('');
+}
+
+function renderTable() {
+  $('chartTable').innerHTML = data.daily.map(d => {
+    const total = SERIES.reduce((s, ser) => s + d[ser.key], 0);
+    return `<tr><td>${dayLabel(d.date)}</td>${SERIES.map(s => `<td class="text-right tabular-nums">${d[s.key]}</td>`).join('')}<td class="text-right font-semibold tabular-nums">${total}</td></tr>`;
+  }).join('');
+}
+
+function toggleView() {
+  showTable = !showTable;
+  $('chartWrap').classList.toggle('hidden', showTable);
+  $('legend').classList.toggle('hidden', showTable);
+  $('tableWrap').classList.toggle('hidden', !showTable);
+  $('viewToggle').textContent = showTable ? 'Chart view' : 'Table view';
+  $('viewToggle').setAttribute('aria-pressed', showTable);
+  if (!showTable) drawChart();
+}
+
+// ---------- other panels ----------
+
+function renderToday(d) {
+  const names = {like: '👍 Likes', comment: '💬 Comments', share: '↗️ Shares'};
+  $('today').innerHTML = Object.entries(d.actions_today).map(([a, v]) => `
+    <div class="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+      <span class="text-sm font-medium">${names[a]}</span>
+      <span class="text-sm"><b class="text-slate-900 dark:text-white">${v.success}</b> <span class="muted">done</span>
+        ${v.failed ? `· <b class="text-rose-600 dark:text-rose-400">${v.failed}</b> <span class="muted">failed</span>` : ''}</span>
+    </div>`).join('');
+  $('reasons').innerHTML = d.failure_reasons.length ? d.failure_reasons.map(r => `
+    <li class="flex items-start justify-between gap-3"><span class="text-slate-700 dark:text-slate-300">${escapeHtml(r.reason)}</span>
+      <span class="badge badge-red shrink-0">${r.count}</span></li>`).join('')
+    : '<li class="muted">No failures this week 🎉</li>';
+}
+
+function renderLive(d) {
+  $('live').innerHTML = d.live_campaigns.length ? d.live_campaigns.map(c => `
+    <div>
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <a href="/admin/campaigns/${c.id}" class="font-semibold text-slate-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-400">${escapeHtml(c.title)}</a>
+        <span class="flex items-center gap-2">${c.status === 'scheduled' && c.scheduled_for ? `<span class="text-xs muted">${fmtDate(c.scheduled_for)}</span>` : ''}${campaignBadge(c.status)}</span>
+      </div>
+      ${c.progress ? `<div class="space-y-2">${progressBars(c.progress)}</div>` : ''}
+    </div>`).join('')
+    : '<p class="py-6 text-center text-sm muted">Nothing running or scheduled right now</p>';
+}
+
+function renderRecent(d) {
+  $('recent').innerHTML = d.recent.map(e => `
+    <li class="flex items-start gap-2">
+      <span class="mt-1.5 size-2 shrink-0 rounded-full bg-brand-500"></span>
+      <span class="min-w-0">
+        <span class="block font-medium text-slate-800 dark:text-slate-200">${escapeHtml(e.action_label)}${e.target_label ? ` · ${e.target_link ? `<a href="${escapeHtml(e.target_link)}">${escapeHtml(e.target_label)}</a>` : escapeHtml(e.target_label)}` : ''}</span>
+        <span class="block text-xs muted">${escapeHtml(e.actor ? e.actor.name : 'System')} · ${timeAgo(e.at)}</span>
+      </span>
+    </li>`).join('') || '<li class="muted">No activity yet</li>';
+}
+
+async function load() {
+  try {
+    data = await api('/api/admin/dashboard');
+    $('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    const w = data.worker;
+    $('workerWarn').className = 'alert alert-error' + (w && !w.alive ? ' show' : '');
+    $('workerWarn').innerHTML = w && !w.alive ? '⚠️ <b>The worker is not running</b>, so campaigns won\'t start. Start it with <code>python worker.py</code>.' : '';
+    const weekTotal = data.daily.reduce((s, d) => s + SERIES.reduce((x, ser) => x + d[ser.key], 0), 0);
+    $('weekNote').textContent = `${weekTotal} done · ${data.week_failed} failed this week`;
+    renderTiles(data, null);
+    renderLegend();
+    renderTable();
+    if (!showTable) drawChart();
+    renderToday(data);
+    renderLive(data);
+    renderRecent(data);
+    api('/api/admin/adb/devices').then(r => renderTiles(data, (r.devices || []).filter(x => x.state === 'online').length))
+      .catch(() => renderTiles(data, '?'));
+  } catch (e) { toast('❌ ' + e.message); }
+}
+
+window.addEventListener('resize', () => { if (data && !showTable) drawChart(); });
+// redraw when the theme changes so the SVG picks up the other colours immediately
+new MutationObserver(() => { if (data && !showTable) drawChart(); })
+  .observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
+
+(async () => {
+  try { await initPage(); } catch (e) { return; }
+  await load();
+  setInterval(load, 30000);
+})();
+</script>
+</body>
+</html>

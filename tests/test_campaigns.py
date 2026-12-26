@@ -265,4 +265,4 @@ def test_campaign_pages_are_protected(env):
     assert alice.get("/admin/campaigns", follow_redirects=False).headers["location"] == "/app"
     assert admin.get("/admin/campaigns").status_code == 200
     assert admin.get(f"/admin/campaigns/{cid}").status_code == 200
-    assert admin.get("/app", follow_redirects=False).headers["location"] == "/admin/campaigns"
+    assert admin.get("/app", follow_redirects=False).headers["location"] == "/admin/dashboard"

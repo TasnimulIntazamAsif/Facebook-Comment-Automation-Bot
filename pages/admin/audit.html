@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audit log · Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+</head>
+<body>
+<main class="mx-auto max-w-6xl px-4 py-8">
+  <div class="mb-6">
+    <h1 class="page-title">🧾 Audit log</h1>
+    <p class="page-sub">Who did what and when: logins, account changes, campaign steps and runs</p>
+  </div>
+
+  <section class="card !p-0 overflow-hidden">
+    <div class="grid gap-3 border-b border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-5 dark:border-slate-800">
+      <div class="lg:col-span-2">
+        <label class="label" for="q">Search</label>
+        <input class="input" type="search" id="q" placeholder="🔍 Name, email, detail or id">
+      </div>
+      <div>
+        <label class="label" for="action">Action</label>
+        <select class="input" id="action">
+          <option value="">All actions</option>
+          <option value="auth.">All logins</option>
+          <option value="user.">All account changes</option>
+          <option value="campaign.">All campaign steps</option>
+        </select>
+      </div>
+      <div>
+        <label class="label" for="since">From</label>
+        <input class="input" type="date" id="since">
+      </div>
+      <div>
+        <label class="label" for="until">To</label>
+        <input class="input" type="date" id="until">
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead>
+          <tr>
+            <th class="!pl-5 w-44">When</th>
+            <th>Who</th>
+            <th>What</th>
+            <th>On</th>
+            <th class="!pr-5">Details</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div id="empty" class="hidden px-4 py-14 text-center text-sm muted"><div class="mb-2 text-3xl">🗂️</div>No entries match these filters</div>
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+      <span class="muted" id="count"></span>
+      <div class="flex items-center gap-2">
+        <button class="btn btn-secondary btn-sm" id="prev" onclick="go(-1)">← Newer</button>
+        <span class="muted" id="pageInfo"></span>
+        <button class="btn btn-secondary btn-sm" id="next" onclick="go(1)">Older →</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="/static/js/app.js"></script>
+<script>
+let page = 1;
+const PAGE_SIZE = 50;
+let total = 0;
+let timer = null;
+let actionsLoaded = false;
+
+const ACTION_COLORS = {auth: 'badge-muted', user: 'badge-blue', campaign: 'badge-brand'};
+
+function readFilters() {
+  const p = new URLSearchParams({page, page_size: PAGE_SIZE});
+  for (const id of ['q', 'action', 'since', 'until']) if ($(id).value) p.set(id, $(id).value.trim());
+  return p;
+}
+
+async function load() {
+  try {
+    const res = await api('/api/admin/audit?' + readFilters());
+    total = res.total;
+    if (!actionsLoaded) {
+      const sel = $('action');
+      res.actions.forEach(a => {
+        const o = document.createElement('option');
+        o.value = a.value;
+        o.textContent = a.label;
+        sel.appendChild(o);
+      });
+      actionsLoaded = true;
+    }
+    $('rows').innerHTML = res.items.map(e => {
+      const group = e.action.split('.')[0];
+      const target = e.target_label
+        ? (e.target_link ? `<a href="${escapeHtml(e.target_link)}">${escapeHtml(e.target_label)}</a>` : escapeHtml(e.target_label))
+        : '<span class="muted">—</span>';
+      return `<tr>
+        <td class="!pl-5 whitespace-nowrap text-xs"><div class="text-slate-800 dark:text-slate-200">${fmtDate(e.at)}</div><div class="muted">${timeAgo(e.at)}</div></td>
+        <td>${e.actor ? `<div class="font-medium">${escapeHtml(e.actor.name)}</div><div class="text-xs muted">${escapeHtml(e.actor.email)}</div>` : '<span class="badge badge-muted">System</span>'}</td>
+        <td><span class="badge ${ACTION_COLORS[group] || 'badge-muted'}" title="${escapeHtml(e.action)}">${escapeHtml(e.action_label)}</span></td>
+        <td class="text-sm">${target}</td>
+        <td class="!pr-5 max-w-xs break-words text-xs muted">${escapeHtml(e.detail || '')}</td>
+      </tr>`;
+    }).join('');
+    $('empty').classList.toggle('hidden', res.items.length > 0);
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    $('count').textContent = `${total} entr${total === 1 ? 'y' : 'ies'}`;
+    $('pageInfo').textContent = `Page ${page} of ${pages}`;
+    $('prev').disabled = page <= 1;
+    $('next').disabled = page >= pages;
+  } catch (e) { toast('❌ ' + e.message); }
+}
+
+function go(delta) { page += delta; load(); window.scrollTo({top: 0}); }
+
+function filtersChanged() { page = 1; clearTimeout(timer); timer = setTimeout(load, 250); }
+['q', 'action', 'since', 'until'].forEach(id => $(id).addEventListener(id === 'q' ? 'input' : 'change', filtersChanged));
+
+(async () => {
+  try { await initPage(); } catch (e) { return; }
+  const q = new URLSearchParams(location.search);
+  if (q.get('q')) $('q').value = q.get('q');
+  load();
+})();
+</script>
+</body>
+</html>

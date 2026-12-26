@@ -116,6 +116,18 @@ function renderTopbar(me, links) {
         ${links.map(l => `<a href="${l.href}" class="nav-link ${isActiveLink(l.href, here, links) ? 'active' : ''}">${escapeHtml(l.label)}${l.id ? `<span class="nav-count" id="${l.id}" style="display:none"></span>` : ''}</a>`).join('')}
       </nav>
       <div class="ml-auto flex items-center gap-1.5">
+        <div class="relative" id="bellWrap">
+          <button type="button" class="btn btn-ghost btn-icon relative" id="bellBtn" onclick="toggleBell(event)" aria-label="Notifications" aria-expanded="false" title="Notifications">
+            🔔<span id="bellCount" class="nav-count absolute -top-0.5 -right-0.5 !ml-0" style="display:none"></span>
+          </button>
+          <div id="bellPanel" class="card absolute right-0 z-50 mt-2 hidden w-80 max-w-[90vw] !p-0 shadow-xl" role="dialog" aria-label="Notifications">
+            <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+              <span class="text-sm font-semibold text-slate-900 dark:text-white">Notifications</span>
+              <button type="button" class="text-xs font-medium text-brand-600 hover:underline dark:text-brand-400" onclick="markAllRead()">Mark all read</button>
+            </div>
+            <div id="bellList" class="max-h-96 overflow-y-auto"></div>
+          </div>
+        </div>
         ${themeButtonHtml()}
         <a href="/account" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" title="Account">
           <span class="inline-flex size-8 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">${initial}</span>
@@ -131,18 +143,88 @@ function renderTopbar(me, links) {
 }
 
 const ADMIN_LINKS = [
+  {href: '/admin/dashboard', label: '📊 Dashboard'},
   {href: '/admin/campaigns', label: '📋 Campaigns', id: 'navCampaigns'},
   {href: '/admin', label: '🤖 Automation'},
   {href: '/admin/users', label: '👥 Users', id: 'navPending'},
+  {href: '/admin/audit', label: '🧾 Audit log'},
 ];
 const USER_LINKS = [
   {href: '/app', label: '📋 My campaigns'},
 ];
 
+// ---------- notifications (bell) ----------
+
+let _bellItems = [];
+
+function safeLink(link) {
+  return typeof link === 'string' && link.startsWith('/') && !link.startsWith('//') ? link : null;
+}
+
+function renderBell(res) {
+  _bellItems = res.items || [];
+  const count = $('bellCount');
+  if (count) { count.textContent = res.unread > 99 ? '99+' : res.unread; count.style.display = res.unread ? 'inline' : 'none'; }
+  const list = $('bellList');
+  if (!list) return;
+  list.innerHTML = _bellItems.length ? _bellItems.map(n => `
+    <button type="button" onclick="openNotification(${n.id})"
+      class="block w-full border-b border-slate-100 px-4 py-3 text-left transition last:border-b-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50 ${n.read ? '' : 'bg-brand-50/60 dark:bg-brand-500/5'}">
+      <div class="flex items-start gap-2">
+        <span class="mt-1.5 size-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : 'bg-brand-500'}"></span>
+        <span class="min-w-0">
+          <span class="block text-sm ${n.read ? 'text-slate-700 dark:text-slate-300' : 'font-semibold text-slate-900 dark:text-white'}">${escapeHtml(n.title)}</span>
+          ${n.body ? `<span class="mt-0.5 block truncate text-xs muted">${escapeHtml(n.body)}</span>` : ''}
+          <span class="mt-0.5 block text-xs muted">${timeAgo(n.created_at)}</span>
+        </span>
+      </div>
+    </button>`).join('')
+    : '<div class="px-4 py-10 text-center text-sm muted">🔕 Nothing yet</div>';
+}
+
+async function loadBell() {
+  try { renderBell(await api('/api/notifications')); } catch (e) {}
+}
+
+function toggleBell(ev) {
+  ev.stopPropagation();
+  const panel = $('bellPanel');
+  const open = panel.classList.toggle('hidden') === false;
+  $('bellBtn').setAttribute('aria-expanded', open);
+  if (open) loadBell();
+}
+
+async function openNotification(id) {
+  const n = _bellItems.find(x => x.id === id);
+  try { renderBell(await api('/api/notifications/read', {json: {ids: [id]}})); } catch (e) {}
+  const link = n && safeLink(n.link);
+  if (link) location.href = link;
+}
+
+async function markAllRead() {
+  try { renderBell(await api('/api/notifications/read', {json: {}})); } catch (e) {}
+}
+
+document.addEventListener('click', e => {
+  const panel = $('bellPanel');
+  if (panel && !panel.classList.contains('hidden') && !$('bellWrap').contains(e.target)) {
+    panel.classList.add('hidden');
+    $('bellBtn').setAttribute('aria-expanded', 'false');
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('bellPanel') && !$('bellPanel').classList.contains('hidden')) {
+    $('bellPanel').classList.add('hidden');
+    $('bellBtn').setAttribute('aria-expanded', 'false');
+  }
+});
+
 /** Load the logged-in user and draw the top bar for their role */
 async function initPage() {
   const me = await api('/auth/me');
   renderTopbar(me, me.role === 'admin' ? ADMIN_LINKS : USER_LINKS);
+  loadBell();
+  setInterval(loadBell, 30000);
   if (me.role === 'admin') {
     api('/api/admin/users?status_filter=pending').then(res => setNavCount('navPending', res.counts.pending)).catch(() => {});
     api('/api/admin/campaigns?status_filter=attention').then(res => setNavCount('navCampaigns', res.needs_attention)).catch(() => {});

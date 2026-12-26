@@ -281,6 +281,8 @@ $('search').addEventListener('input', () => {
 (async () => {
   try {
     me = await initPage();
+    const q = new URLSearchParams(location.search).get('q');
+    if (q) { $('search').value = q; if (tab === null) tab = ''; }
     if (tab === null) {
       const res = await api('/api/admin/users?status_filter=pending');
       tab = res.counts.pending ? 'pending' : 'active';

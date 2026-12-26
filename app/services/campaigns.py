@@ -31,6 +31,7 @@ from app.schemas.campaign import CampaignPlan
 from app.services.audit import audit
 from app.services.devices import configured_devices
 from app.services.email import send_email
+from app.services.notifications import active_admins, notify
 
 logger = logging.getLogger(__name__)
 
@@ -341,47 +342,58 @@ def system_transition(db: Session, campaign: Campaign, to_status: str, note: Opt
 # ---------------- notifications ----------------
 
 def _admin_emails(db: Session) -> List[str]:
-    rows = db.query(User.email).filter(User.role == UserRole.ADMIN, User.status == UserStatus.ACTIVE).all()
-    return [r[0] for r in rows]
+    return [u.email for u in active_admins(db)]
 
 
 def _notify(db: Session, campaign: Campaign, status: str) -> None:
+    """Email + in-app notification for whoever needs to act on (or know about) this change"""
     settings = get_settings()
     name = campaign.title or f"Campaign #{campaign.id}"
     owner = campaign.user or db.get(User, campaign.user_id)
-    admin_link = f"{settings.app_base_url}/admin/campaigns/{campaign.id}"
-    user_link = f"{settings.app_base_url}/app/campaigns/{campaign.id}"
+    admin_path = f"/admin/campaigns/{campaign.id}"
+    user_path = f"/app/campaigns/{campaign.id}"
+    admin_link = settings.app_base_url + admin_path
+    user_link = settings.app_base_url + user_path
     prefix = f"[{settings.app_name}]"
 
+    def tell_admins(kind, title, body, email_body):
+        notify(db, active_admins(db), kind, title, body, admin_path, campaign.id,
+               email_subject=f"{prefix} {title}", email_body=email_body, mailer=send_email)
+
+    def tell_owner(kind, title, body, email_body):
+        notify(db, [owner], kind, title, body, user_path, campaign.id,
+               email_subject=f"{prefix} {title}", email_body=email_body, mailer=send_email)
+
     if status == S.SUBMITTED:
-        send_email(_admin_emails(db), f"{prefix} New campaign request: {name}",
-                   f"{owner.name} <{owner.email}> sent a new campaign request.\n\nPost: {campaign.post_url}\n\nPlan it here: {admin_link}")
+        tell_admins("campaign.submitted", f"New campaign request: {name}", f"From {owner.name}",
+                    f"{owner.name} <{owner.email}> sent a new campaign request.\n\nPost: {campaign.post_url}\n\nPlan it here: {admin_link}")
     elif status == S.PROPOSED:
-        send_email([owner.email], f"{prefix} Your plan is ready: {name}",
+        tell_owner("campaign.proposed", f"Your plan is ready: {name}", "Review and approve it",
                    f"Hi {owner.name},\n\nThe admin prepared a plan for your campaign. Review and approve it here:\n{user_link}"
                    + (f"\n\nMessage from the admin:\n{campaign.admin_message}" if campaign.admin_message else ""))
     elif status == S.USER_APPROVED:
-        send_email(_admin_emails(db), f"{prefix} Plan approved: {name}",
-                   f"{owner.name} approved the plan. It is ready to run.\n\n{admin_link}")
+        tell_admins("campaign.approved", f"Plan approved: {name}", f"{owner.name} approved it. It is ready to run.",
+                    f"{owner.name} approved the plan. It is ready to run.\n\n{admin_link}")
     elif status == S.CHANGES_REQUESTED:
-        send_email(_admin_emails(db), f"{prefix} Changes requested: {name}",
-                   f"{owner.name} asked for changes:\n\n{campaign.change_request_note}\n\n{admin_link}")
+        tell_admins("campaign.changes_requested", f"Changes requested: {name}", campaign.change_request_note,
+                    f"{owner.name} asked for changes:\n\n{campaign.change_request_note}\n\n{admin_link}")
     elif status == S.CANCELLED:
-        send_email(_admin_emails(db), f"{prefix} Campaign cancelled: {name}",
-                   f"{owner.name} cancelled the campaign.\n\n{admin_link}")
+        tell_admins("campaign.cancelled", f"Campaign cancelled: {name}", f"{owner.name} cancelled it",
+                    f"{owner.name} cancelled the campaign.\n\n{admin_link}")
     elif status == S.REJECTED:
-        send_email([owner.email], f"{prefix} Campaign request declined: {name}",
+        tell_owner("campaign.rejected", f"Campaign request declined: {name}", campaign.reject_reason,
                    f"Hi {owner.name},\n\nYour campaign request was declined.\n\nReason: {campaign.reject_reason}\n\n{user_link}")
     elif status == S.RUNNING and not campaign.retry_only:
-        send_email([owner.email], f"{prefix} Your campaign has started: {name}",
+        tell_owner("campaign.running", f"Your campaign has started: {name}", "Follow the progress live",
                    f"Hi {owner.name},\n\nYour campaign is running now. Follow the progress here:\n{user_link}")
     elif status in FINISHED:
+        label = STATUS_LABELS[status].lower()
         result = progress_note(progress(db, campaign))
-        send_email([owner.email], f"{prefix} Campaign {STATUS_LABELS[status].lower()}: {name}",
-                   f"Hi {owner.name},\n\nYour campaign is {STATUS_LABELS[status].lower()}: {result}.\n\n{user_link}")
+        tell_owner(f"campaign.{status}", f"Campaign {label}: {name}", result,
+                   f"Hi {owner.name},\n\nYour campaign is {label}: {result}.\n\n{user_link}")
         if status in (S.FAILED, S.INTERRUPTED):
-            send_email(_admin_emails(db), f"{prefix} Campaign {STATUS_LABELS[status].lower()}: {name}",
-                       f"{name} ({owner.email}) is {STATUS_LABELS[status].lower()}: {result}.\n\n{admin_link}")
+            tell_admins(f"campaign.{status}", f"Campaign {label}: {name}", f"{owner.email}: {result}",
+                        f"{name} ({owner.email}) is {label}: {result}.\n\n{admin_link}")
 
 
 # ---------------- views ----------------

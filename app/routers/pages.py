@@ -31,7 +31,7 @@ def to_login(request: Request) -> RedirectResponse:
 def home_for(user: User) -> str:
     if user.status != UserStatus.ACTIVE:
         return "/pending"
-    return "/admin/campaigns" if user.is_admin else "/app"
+    return "/admin/dashboard" if user.is_admin else "/app"
 
 
 @router.get("/")
@@ -137,3 +137,13 @@ def admin_campaigns(request: Request, user: Optional[User] = Depends(get_optiona
 @router.get("/admin/campaigns/{campaign_id}")
 def admin_campaign(campaign_id: int, request: Request, user: Optional[User] = Depends(get_optional_user)):
     return admin_page(request, user, "admin/campaign.html")
+
+
+@router.get("/admin/dashboard")
+def admin_dashboard(request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return admin_page(request, user, "admin/dashboard.html")
+
+
+@router.get("/admin/audit")
+def admin_audit(request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return admin_page(request, user, "admin/audit.html")

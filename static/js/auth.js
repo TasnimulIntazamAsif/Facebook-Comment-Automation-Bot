@@ -11,7 +11,7 @@ function afterLogin(me) {
     location.href = '/pending';
     return;
   }
-  const home = me.role === 'admin' ? '/admin/campaigns' : '/app';
+  const home = me.role === 'admin' ? '/admin/dashboard' : '/app';
   const next = safeNext();
   // Don't send a normal user to an admin page they can't open
   location.href = next && !(next.startsWith('/admin') && me.role !== 'admin') ? next : home;

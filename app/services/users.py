@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.models import AuditLog, PasswordResetToken, User, UserRole, UserStatus
 from app.services.audit import audit
 from app.services.email import email_enabled, send_email
+from app.services.notifications import active_admins, notify
 
 logger = logging.getLogger(__name__)
 
@@ -55,13 +56,12 @@ def create_user(db: Session, email: str, name: str, password: Optional[str] = No
 
 def notify_admins_of_signup(db: Session, user: User) -> None:
     settings = get_settings()
-    admins = db.query(User).filter(User.role == UserRole.ADMIN, User.status == UserStatus.ACTIVE).all()
-    send_email(
-        [a.email for a in admins],
-        f"[{settings.app_name}] New account waiting for approval",
-        f"{user.name} <{user.email}> signed up and is waiting for approval.\n\n"
-        f"Review it here: {settings.app_base_url}/admin/users?status=pending",
-    )
+    notify(db, active_admins(db), "user.signup", f"New account waiting for approval: {user.name}", user.email,
+           "/admin/users?status=pending",
+           email_subject=f"[{settings.app_name}] New account waiting for approval",
+           email_body=f"{user.name} <{user.email}> signed up and is waiting for approval.\n\n"
+                      f"Review it here: {settings.app_base_url}/admin/users?status=pending",
+           mailer=send_email)
 
 
 def find_or_create_google_user(db: Session, identity: GoogleIdentity) -> Tuple[User, bool]:
@@ -91,8 +91,11 @@ def approve_user(db: Session, user: User, admin: User) -> None:
     user.approved_at = datetime.now()
     audit(db, admin.id, "user.approve", "user", user.id, user.email)
     settings = get_settings()
-    send_email([user.email], f"[{settings.app_name}] Your account is approved",
-               f"Hi {user.name},\n\nYour account has been approved. Log in here: {settings.app_base_url}/login")
+    notify(db, [user], "user.approved", "Welcome! Your account is approved",
+           "You can send campaign requests now.", "/app",
+           email_subject=f"[{settings.app_name}] Your account is approved",
+           email_body=f"Hi {user.name},\n\nYour account has been approved. Log in here: {settings.app_base_url}/login",
+           mailer=send_email)
 
 
 def reject_user(db: Session, user: User, admin: User, reason: Optional[str]) -> None:

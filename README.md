@@ -14,6 +14,11 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 - The user sees the plan as counts, the exact comment texts and the timing (**never phone details**), then **approves** it or **asks for changes**. They can cancel until they approve.
 - If the admin changes the plan after approval, the user has to approve again. Every step is kept in a timeline, and the other side gets an email.
 
+**Dashboard, notifications and audit log**
+- **📊 Dashboard** (admin home): campaigns needing attention, running and scheduled campaigns with live progress, accounts waiting, actions done today, phones online and busy, a 7-day chart of successful likes/comments/shares (with a table view), the top failure reasons and recent activity. A red warning shows when the worker isn't running.
+- **🔔 Notifications:** a bell in the top bar for everyone. It shows the same events as the emails (new request, plan ready, approved, started, finished ...), with an unread count, links to the page and "Mark all read".
+- **🧾 Audit log** (admin): every login, account change, campaign step and run, with search, action and date filters, and links to the user or campaign.
+
 **Automation (admin)**
 - Like, comment and share (to the account's own feed) on a post. Pick any combination; on each phone the order is always Like → Comment → Share.
 - A different comment for every phone, in **English or Bangla** (and emoji).
@@ -151,7 +156,9 @@ The server starts on **http://localhost:8000**. On the first start it creates th
 | Address | What it is |
 |---|---|
 | http://localhost:8000 | Web app. It sends you to login, then to your home page |
-| http://localhost:8000/admin/campaigns | Campaign board (admin home) |
+| http://localhost:8000/admin/dashboard | Dashboard (admin home) |
+| http://localhost:8000/admin/campaigns | Campaign board (admin) |
+| http://localhost:8000/admin/audit | Audit log (admin) |
 | http://localhost:8000/admin | Automation panel (admin) |
 | http://localhost:8000/admin/users | User management (admin) |
 | http://localhost:8000/docs | API documentation (Swagger) |
@@ -246,7 +253,7 @@ app/
   models/            Database tables
   schemas/           API request/response shapes
   routers/           /auth, /api/campaigns, /api/admin/campaigns, /api/admin/users and the HTML pages
-  services/          Campaign workflow, device locks and runs, user actions, email, audit log
+  services/          Campaign workflow, device locks and runs, user actions, notifications, email, audit log
   worker.py          Background worker that runs campaigns
 alembic/             Database migrations
 pages/               HTML pages (login, signup, admin/* incl. campaign board and plan builder, user/* campaigns)
