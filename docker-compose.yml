@@ -13,13 +13,16 @@ x-app: &app
     ADB_PATH: adb
     # web and worker use the one adb server in the "adb" service
     ADB_SERVER_SOCKET: tcp:adb:5037
+    # same clock as the database session and any worker/web running outside Docker
+    TZ: ${TIMEZONE:-Asia/Dhaka}
   restart: unless-stopped
 
 services:
   adb:
     <<: *app
     command: ["adb"]
-    environment: {}
+    environment:
+      TZ: ${TIMEZONE:-Asia/Dhaka}
     volumes:
       # adb's key: phones remember it after you tap "Allow" once
       - adb_keys:/home/app/.android

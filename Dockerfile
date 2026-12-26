@@ -6,9 +6,9 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# adb talks to the phones (ADB over Wi-Fi)
+# adb talks to the phones (ADB over Wi-Fi); tzdata so TZ works
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends adb \
+    && apt-get install -y --no-install-recommends adb tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Run as a normal user; adb keeps its key in $HOME/.android
