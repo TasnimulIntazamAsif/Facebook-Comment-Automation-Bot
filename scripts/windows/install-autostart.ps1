@@ -4,6 +4,8 @@ automatically and restart if they crash:
 
   FB Automation - Web      runs scripts\windows\start-web.ps1
   FB Automation - Worker   runs scripts\windows\start-worker.ps1
+  FB Automation - Backup   runs scripts\windows\backup-db.ps1 every day at 02:00
+                           (or as soon as the PC is on, if it was off then)
 
 By default they start when you log in. With -AtStartup they start when the PC
 boots, even before anyone logs in (run PowerShell as Administrator for that).
@@ -39,6 +41,15 @@ foreach ($name in $tasks.Keys) {
         -Settings $settings -Force | Out-Null
     Write-Host "Registered: $name"
 }
+# Daily database backup
+$backupAction = New-ScheduledTaskAction -Execute "powershell.exe" `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'backup-db.ps1')`""
+$backupSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+Register-ScheduledTask -TaskName "FB Automation - Backup" -Action $backupAction `
+    -Trigger (New-ScheduledTaskTrigger -Daily -At "02:00") -Principal $principal -Settings $backupSettings -Force | Out-Null
+Write-Host "Registered: FB Automation - Backup (daily 02:00)"
+
 Write-Host ""
 Write-Host "Start them now with:  Start-ScheduledTask -TaskName 'FB Automation - Web'; Start-ScheduledTask -TaskName 'FB Automation - Worker'"
 Write-Host "Remove them with:     powershell -ExecutionPolicy Bypass -File scripts\windows\uninstall-autostart.ps1"
