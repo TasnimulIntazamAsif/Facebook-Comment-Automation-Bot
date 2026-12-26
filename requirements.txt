@@ -31,3 +31,6 @@ slowapi==0.1.10
 
 # Like-state detection from screenshots
 pillow==12.2.0
+
+# Encrypting stored secrets (AI API key)
+cryptography==51.0.1

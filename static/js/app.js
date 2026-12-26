@@ -108,11 +108,11 @@ function renderTopbar(me, links) {
   const here = location.pathname;
   const initial = escapeHtml((me.name || me.email || '?').trim().charAt(0).toUpperCase());
   bar.innerHTML = `
-    <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
       <a href="/" class="flex items-center gap-2.5 font-bold text-slate-900 hover:text-slate-900 dark:text-white dark:hover:text-white">
-        <span class="logo">📱</span><span>FB Automation</span>
+        <span class="logo">📱</span><span class="hidden sm:inline">FB Automation</span>
       </a>
-      <nav class="flex flex-wrap gap-1">
+      <nav class="order-last -mx-1 flex w-full gap-0.5 overflow-x-auto px-1 lg:order-none lg:mx-0 lg:w-auto lg:px-0">
         ${links.map(l => `<a href="${l.href}" class="nav-link ${isActiveLink(l.href, here, links) ? 'active' : ''}">${escapeHtml(l.label)}${l.id ? `<span class="nav-count" id="${l.id}" style="display:none"></span>` : ''}</a>`).join('')}
       </nav>
       <div class="ml-auto flex items-center gap-1.5">
@@ -129,12 +129,8 @@ function renderTopbar(me, links) {
           </div>
         </div>
         ${themeButtonHtml()}
-        <a href="/account" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" title="Account">
+        <a href="/account" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" title="${escapeHtml(me.name)} (${escapeHtml(me.email)}) - Account">
           <span class="inline-flex size-8 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">${initial}</span>
-          <span class="hidden flex-col leading-tight sm:flex">
-            <span class="font-semibold">${escapeHtml(me.name)}${me.role === 'admin' ? ' <span class="badge badge-brand ml-1 !py-0">Admin</span>' : ''}</span>
-            <span class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(me.email)}</span>
-          </span>
         </a>
         <button class="btn btn-secondary btn-sm" onclick="logout()">Log out</button>
       </div>
@@ -148,6 +144,7 @@ const ADMIN_LINKS = [
   {href: '/admin', label: '🤖 Automation'},
   {href: '/admin/users', label: '👥 Users', id: 'navPending'},
   {href: '/admin/audit', label: '🧾 Audit log'},
+  {href: '/admin/settings', label: '🔑 AI settings'},
 ];
 const USER_LINKS = [
   {href: '/app', label: '📋 My campaigns'},

@@ -32,7 +32,7 @@ from app.services.runs import (
 from app.services.worker_status import worker_info
 from app.auth.deps import require_admin
 from app.limiter import limiter
-from app.routers import admin_campaigns, admin_overview, admin_users, auth, campaigns, notifications, pages
+from app.routers import admin_ai, admin_campaigns, admin_overview, admin_users, auth, campaigns, notifications, pages
 
 settings = get_settings()
 
@@ -156,6 +156,7 @@ app.include_router(admin_users.router)
 app.include_router(campaigns.router)
 app.include_router(admin_campaigns.router)
 app.include_router(admin_overview.router)
+app.include_router(admin_ai.router)
 app.include_router(notifications.router)
 app.include_router(pages.router)
 

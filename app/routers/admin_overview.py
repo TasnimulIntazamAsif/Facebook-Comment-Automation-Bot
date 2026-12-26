@@ -48,6 +48,8 @@ ACTION_LABELS = {
     "campaign.failed": "Campaign failed",
     "campaign.stopped": "Campaign stopped",
     "campaign.interrupted": "Campaign interrupted",
+    "ai.settings_update": "AI settings changed",
+    "ai.rephrase": "Comments rephrased with AI",
 }
 
 

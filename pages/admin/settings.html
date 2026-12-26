@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI settings · Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/css/tailwind.css">
+<script src="/static/js/theme.js"></script>
+</head>
+<body>
+<main class="mx-auto max-w-3xl px-4 py-8">
+  <h1 class="page-title">🔑 AI settings</h1>
+  <p class="page-sub mb-6">The AI rewrites the user's sample comments so each phone posts a different one. Only admins see this page.</p>
+
+  <section class="card mb-5">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h2 class="card-title !mb-0">Provider</h2>
+      <span id="statusBadge"></span>
+    </div>
+    <div class="alert" id="alert"></div>
+    <form id="form" class="space-y-4" autocomplete="off">
+      <div>
+        <label class="label" for="provider">AI service</label>
+        <select class="input" id="provider"></select>
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="model">Model</label>
+          <input class="input font-mono" type="text" id="model" maxlength="100">
+          <p class="hint" id="modelHint"></p>
+        </div>
+        <div id="baseUrlWrap">
+          <label class="label" for="baseUrl">Base URL <span class="font-normal muted" id="baseUrlOptional">(optional)</span></label>
+          <input class="input font-mono" type="url" id="baseUrl" maxlength="300" placeholder="https://…/v1">
+        </div>
+      </div>
+      <div>
+        <label class="label" for="apiKey">API key</label>
+        <input class="input font-mono" type="password" id="apiKey" maxlength="500" autocomplete="new-password" placeholder="Paste a new key">
+        <p class="hint" id="keyHint"></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 pt-1">
+        <button class="btn btn-primary" type="submit" id="saveBtn">Save</button>
+        <button class="btn btn-secondary" type="button" id="testBtn" onclick="testAI()">🧪 Test</button>
+        <span class="grow"></span>
+        <button class="btn btn-ghost text-rose-600 dark:text-rose-400 hidden" type="button" id="clearBtn" onclick="clearKey()">Remove key</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card mb-5 hidden" id="testCard">
+    <h2 class="card-title">Test result</h2>
+    <p class="mb-2 text-sm muted">Two sample comments, rewritten by the AI:</p>
+    <ul id="testOut" class="space-y-1.5"></ul>
+  </section>
+
+  <section class="card text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+    <h2 class="card-title">How the key is kept</h2>
+    <ul class="list-disc space-y-1 pl-5">
+      <li>The key is stored <b>encrypted</b> in the database and is only used by the server. It is never sent back to any browser; this page shows only its first and last characters.</li>
+      <li>The comments sent to the AI service are the user's sample comments. Nothing else (no accounts, phones or users) is sent.</li>
+      <li>If <code>JWT_SECRET</code> is changed, the saved key can't be read any more and has to be entered again.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="/static/js/app.js"></script>
+<script>
+let cfg = null;
+
+function render() {
+  const sel = $('provider');
+  if (!sel.options.length) {
+    sel.innerHTML = '<option value="">Choose…</option>' + cfg.providers.map(p => `<option value="${p.value}">${escapeHtml(p.label)}</option>`).join('');
+  }
+  sel.value = cfg.provider || '';
+  $('model').value = cfg.model || '';
+  $('baseUrl').value = cfg.provider === 'custom' ? (cfg.base_url || '') : '';
+  syncProvider();
+  $('statusBadge').innerHTML = cfg.configured ? '<span class="badge badge-green">Ready</span>'
+    : cfg.key_unreadable ? '<span class="badge badge-red">Key must be entered again</span>'
+    : '<span class="badge badge-amber">Not set up</span>';
+  $('keyHint').textContent = cfg.has_key ? `Saved key: ${cfg.key_hint}. Leave empty to keep it.`
+    : cfg.key_unreadable ? 'The saved key can no longer be read (JWT_SECRET changed). Enter it again.'
+    : 'No key saved yet.';
+  $('clearBtn').classList.toggle('hidden', !cfg.has_key);
+  $('testBtn').disabled = !cfg.configured;
+}
+
+function syncProvider() {
+  const p = cfg.providers.find(x => x.value === $('provider').value);
+  const custom = $('provider').value === 'custom';
+  $('baseUrlWrap').classList.toggle('hidden', !custom);
+  $('baseUrlOptional').textContent = custom ? '(required)' : '(optional)';
+  $('model').placeholder = p && p.model ? p.model : 'model name';
+  $('modelHint').textContent = p && p.model ? `Leave empty for the default (${p.model}).` : 'The model name your provider uses.';
+}
+$('provider').addEventListener('change', syncProvider);
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  hideAlert('alert');
+  if (!$('provider').value) return showAlert('alert', 'Choose an AI service');
+  $('saveBtn').disabled = true;
+  try {
+    cfg = await api('/api/admin/ai/settings', {method: 'PUT', json: {
+      provider: $('provider').value,
+      model: $('model').value.trim() || null,
+      base_url: $('provider').value === 'custom' ? $('baseUrl').value.trim() : null,
+      api_key: $('apiKey').value.trim() || null,
+    }});
+    $('apiKey').value = '';
+    render();
+    showAlert('alert', cfg.configured ? '✅ Saved. Press Test to check it works.' : 'Saved. Add an API key to finish.', true);
+  } catch (err) { showAlert('alert', err.message); }
+  $('saveBtn').disabled = false;
+});
+
+async function testAI() {
+  hideAlert('alert');
+  $('testBtn').disabled = true;
+  $('testBtn').textContent = '⏳ Testing…';
+  try {
+    const res = await api('/api/admin/ai/test', {method: 'POST'});
+    $('testOut').innerHTML = res.comments.map(c => `<li class="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">💬 ${escapeHtml(c)}</li>`).join('');
+    $('testCard').classList.remove('hidden');
+    showAlert('alert', '✅ The AI answered. It is ready to use in the plan builder.', true);
+  } catch (err) {
+    $('testCard').classList.add('hidden');
+    showAlert('alert', err.message);
+  }
+  $('testBtn').textContent = '🧪 Test';
+  $('testBtn').disabled = !cfg.configured;
+}
+
+async function clearKey() {
+  if (!confirm('Remove the saved API key? Rephrasing stops working until a new key is added.')) return;
+  try {
+    cfg = await api('/api/admin/ai/settings', {method: 'PUT', json: {
+      provider: cfg.provider || $('provider').value || 'openai', model: cfg.model, base_url: cfg.provider === 'custom' ? cfg.base_url : null, clear_key: true,
+    }});
+    render();
+    toast('Key removed');
+  } catch (err) { showAlert('alert', err.message); }
+}
+
+(async () => {
+  try {
+    await initPage();
+    cfg = await api('/api/admin/ai/settings');
+    render();
+  } catch (e) { toast('❌ ' + e.message); }
+})();
+</script>
+</body>
+</html>

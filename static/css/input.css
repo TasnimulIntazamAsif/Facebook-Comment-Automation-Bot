@@ -144,7 +144,7 @@
 
   /* ---- Top bar ---- */
   .nav-link {
-    @apply relative rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900
+    @apply relative rounded-lg px-2.5 py-2 text-sm font-medium whitespace-nowrap text-slate-600 transition hover:bg-slate-100 hover:text-slate-900
            dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white;
   }
   .nav-link.active { @apply bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300; }

@@ -4,10 +4,11 @@ from app.models.automation import Device, Comment, CommentLog, PostAction, Autom
 from app.models.user import User, UserRole, UserStatus, AuditLog, RefreshToken, PasswordResetToken
 from app.models.campaign import Campaign, CampaignEvent, CampaignStatus
 from app.models.notification import Notification
+from app.models.setting import AppSetting
 
 __all__ = [
     "Base",
     "Device", "Comment", "CommentLog", "PostAction", "AutomationRun", "WorkerStatus",
     "User", "UserRole", "UserStatus", "AuditLog", "RefreshToken", "PasswordResetToken",
-    "Campaign", "CampaignEvent", "CampaignStatus", "Notification",
+    "Campaign", "CampaignEvent", "CampaignStatus", "Notification", "AppSetting",
 ]

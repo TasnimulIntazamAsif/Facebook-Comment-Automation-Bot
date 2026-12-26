@@ -153,3 +153,8 @@ def admin_dashboard(request: Request, user: Optional[User] = Depends(get_optiona
 @router.get("/admin/audit")
 def admin_audit(request: Request, user: Optional[User] = Depends(get_optional_user)):
     return admin_page(request, user, "admin/audit.html")
+
+
+@router.get("/admin/settings")
+def admin_settings(request: Request, user: Optional[User] = Depends(get_optional_user)):
+    return admin_page(request, user, "admin/settings.html")

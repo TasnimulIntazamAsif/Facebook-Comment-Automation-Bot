@@ -120,7 +120,13 @@
               <button class="btn btn-secondary btn-sm" id="selectQtyBtn" onclick="selectDevices('qty')"></button>
               <button class="btn btn-secondary btn-sm" onclick="selectDevices('none')">Clear</button>
               <button class="btn btn-secondary btn-sm" id="fillBtn" onclick="fillComments()">✨ Fill comments from samples</button>
+              <button class="btn btn-primary btn-sm" id="aiBtn" onclick="rephraseAll()">🤖 Rephrase with AI</button>
             </div>
+          </div>
+          <div class="mb-3 flex flex-wrap items-center gap-2" id="aiRow">
+            <input class="input !w-auto grow !py-1.5 text-sm" type="text" id="aiNote" maxlength="500"
+                   placeholder="AI style note (optional), e.g. short and friendly, mention the Eid offer">
+            <span class="text-xs muted" id="aiStatus"></span>
           </div>
           <div class="-mx-5 max-h-[28rem] overflow-auto border-y border-slate-200 dark:border-slate-800">
             <table class="table">
@@ -253,6 +259,8 @@ function syncTiles() {
   ACTIONS.forEach(a => $('tile-' + a).classList.toggle('on', acts.includes(a)));
   document.querySelectorAll('.comment-col').forEach(el => el.classList.toggle('col-dim', !acts.includes('comment')));
   $('fillBtn').disabled = !acts.includes('comment');
+  $('aiBtn').disabled = !acts.includes('comment');
+  $('aiRow').classList.toggle('opacity-50', !acts.includes('comment'));
 }
 
 function syncTiming() {
@@ -272,7 +280,10 @@ function renderDevices() {
       <td class="font-mono text-xs">${escapeHtml(d.ip)}</td>
       <td class="whitespace-nowrap"><span class="dot ${on ? 'on' : 'off'}"></span><span class="${on ? 'status-online' : 'status-offline'}">${on ? 'online' : 'offline'}</span>
         ${busy[d.ip] && busy[d.ip].campaign_id !== c.id ? `<div class="text-xs font-medium text-amber-600 dark:text-amber-400" title="Busy until that run ends">busy · ${escapeHtml(busy[d.ip].label)}</div>` : ''}</td>
-      <td class="comment-col !pr-5"><input class="input !py-2" type="text" maxlength="1000" value="${escapeHtml(d.comment || '')}" placeholder="Comment for this device" oninput="devices[${i}].comment=this.value"></td>
+      <td class="comment-col !pr-5"><div class="flex gap-1.5">
+        <input class="input !py-2" type="text" maxlength="1000" value="${escapeHtml(d.comment || '')}" placeholder="Comment for this device" oninput="devices[${i}].comment=this.value">
+        <button class="btn btn-ghost btn-icon shrink-0" type="button" title="Rephrase this comment with AI" aria-label="Rephrase with AI" onclick="rephraseOne(${i})">↻</button>
+      </div></td>
     </tr>`;
   }).join('');
   updateCount();
@@ -311,6 +322,59 @@ function fillComments() {
   });
   renderDevices();
   if (targets.length > samples.length) toast(`${samples.length} samples reused across ${targets.length} devices. Consider editing some so they aren't identical.`);
+}
+
+// ---------- AI rephrasing ----------
+
+
+function aiSources() {
+  return (c.sample_comments || []).filter(t => t && t.trim());
+}
+
+function aiFailed(e) {
+  if (/not set up|API key|AI settings/i.test(e.message)) {
+    toast('🔑 Add an AI key on the AI settings page first');
+    $('aiStatus').innerHTML = '<a href="/admin/settings">Set up AI →</a>';
+  } else {
+    toast('❌ ' + e.message);
+  }
+}
+
+async function rephraseAll() {
+  const targets = devices.filter(d => d.selected);
+  if (!targets.length) return toast('Select devices first');
+  const sources = aiSources().length ? aiSources() : targets.map(d => d.comment).filter(t => t && t.trim());
+  if (!sources.length) return toast('There are no sample comments to rephrase');
+  if (targets.some(d => (d.comment || '').trim()) &&
+      !confirm(`Replace the comments of all ${targets.length} selected devices with new AI versions?`)) return;
+  const btn = $('aiBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Rephrasing…';
+  $('aiStatus').textContent = '';
+  try {
+    const res = await api('/api/admin/ai/rephrase', {json: {
+      comments: sources, count: targets.length, instructions: $('aiNote').value.trim() || null,
+    }});
+    targets.forEach((d, k) => { d.comment = res.comments[k]; });
+    renderDevices();
+    $('aiStatus').textContent = `✅ ${targets.length} comment${targets.length > 1 ? 's' : ''} written. Check them before sending.`;
+  } catch (e) { aiFailed(e); }
+  btn.textContent = '🤖 Rephrase with AI';
+  syncTiles();
+}
+
+async function rephraseOne(i) {
+  const d = devices[i];
+  const source = (d.comment || '').trim() ? [d.comment.trim()] : aiSources();
+  if (!source.length) return toast('Write a comment or add sample comments first');
+  try {
+    const res = await api('/api/admin/ai/rephrase', {json: {
+      comments: source, count: 1, instructions: $('aiNote').value.trim() || null,
+    }});
+    d.comment = res.comments[0];
+    d.selected = true;
+    renderDevices();
+  } catch (e) { aiFailed(e); }
 }
 
 function readPlan() {
