@@ -28,3 +28,6 @@ requests==2.34.2
 
 # Rate limiting
 slowapi==0.1.10
+
+# Like-state detection from screenshots
+pillow==12.2.0

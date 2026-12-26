@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 import base64
+import io
 from app.config import BASE_DIR, get_settings
 from app.database import get_session
 from app.models import Device, Comment, CommentLog, AutomationRun, PostAction
@@ -21,6 +22,12 @@ ADB_KEYBOARD_PACKAGE = "com.android.adbkeyboard"
 ADB_KEYBOARD_IME = "com.android.adbkeyboard/.AdbIME"
 ADB_KEYBOARD_APK = BASE_DIR / "tools" / "ADBKeyboard.apk"
 SHELL_SPECIAL_CHARS = "\\\"'`$&|;<>()*~"
+
+# Seen on the News Feed but not on a single post's page. The feed also has Like buttons,
+# so a "post loaded" check must make sure we are not on the feed.
+FEED_MARKERS = ["what's on your mind", "create story", "home, tab"]
+# Share of strongly blue pixels in the Like icon above which the post counts as liked
+LIKED_BLUE_RATIO = 0.05
 
 COMMENT_BOX_TEXTS = [
     "Write a comment", "Write a public comment", "Add a comment",
@@ -586,13 +593,16 @@ class EnhancedFacebookCommentBot:
         self.run_adb_command(device, ["shell", "input", "keyevent", "224"])  # KEYCODE_WAKEUP
         self.run_adb_command(device, ["shell", "wm", "dismiss-keyguard"])
 
-        for attempt in range(3):
+        # Some phones' Facebook ignores a plain https link and stays on the feed; the
+        # fb://facewebmodal form opens the same post page, so it is tried next
+        links = [url, f"fb://facewebmodal/f?href={url}", url]
+        for attempt, link in enumerate(links):
             if self.stop_requested:
                 return False, "Stopped"
-            logger.info(f"Opening post on {device} (attempt {attempt + 1}/3)")
+            logger.info(f"Opening post on {device} (attempt {attempt + 1}/{len(links)})")
             self.run_adb_command(device, ["shell", "am", "force-stop", self.facebook_package])
             time.sleep(1.5)
-            self.send_link(device, url)
+            self.send_link(device, link)
 
             feed_seen = 0
             for _ in range(6):
@@ -601,13 +611,14 @@ class EnhancedFacebookCommentBot:
                     return False, "Stopped"
                 self.dismiss_interstitials(device)
                 nodes = self.dump_nodes(device)
-                if self.find_node(nodes, COMMENT_BOX_TEXTS + ["like button", "share button"]):
+                on_feed = self.is_feed(nodes)
+                if not on_feed and self.find_node(nodes, COMMENT_BOX_TEXTS + ["like button", "share button"]):
                     return True, ""
                 joined = " ".join((n["text"] + " " + n["desc"]).lower() for n in nodes)
                 if any(h in joined for h in ["email or phone", "mobile number or email", "forgot password",
                                              "create new account", "choose a saved password"]):
                     return False, "Facebook not logged in on device"
-                if "what's on your mind" in joined:
+                if on_feed:
                     feed_seen += 1
                     if feed_seen >= 2:
                         logger.info(f"Link landed on the feed on {device}, retrying")
@@ -632,6 +643,9 @@ class EnhancedFacebookCommentBot:
         for reopen in range(2):
             for _ in range(8):
                 nodes = self.dump_nodes(device)
+                if self.is_feed(nodes):
+                    logger.warning(f"{device} is showing the News Feed, not the post; reopening it")
+                    break
                 if self.find_node(nodes, ["like button", "share button"]):
                     return nodes
                 xs = [n["bounds"][2] for n in nodes] or [1080]
@@ -659,13 +673,42 @@ class EnhancedFacebookCommentBot:
         if not like:
             return False, "Like button not found"
         desc = like["desc"].lower()
-        if like["selected"] or "unlike" in desc or "liked" in desc or "selected" in desc:
+        # Facebook's label is the same whether liked or not, so the icon colour decides (blue = liked)
+        active = self.like_is_active(device, like["bounds"])
+        if active or like["selected"] or "unlike" in desc or "liked" in desc:
             logger.info(f"Post already liked on {device}")
             return True, "Already liked"
         # Single tap only - a second tap would unlike
         self.tap(device, like["center"])
         time.sleep(2.5)
+        if active is not None:
+            after = self.find_node(self.dump_nodes(device), ["like button", "liked button", "unlike"])
+            if after and self.like_is_active(device, after["bounds"]) is False:
+                return False, "Tapped Like but it did not turn blue"
         return True, ""
+
+    @staticmethod
+    def is_feed(nodes: List[Dict]) -> bool:
+        joined = " ".join((n["text"] + " " + n["desc"]).lower() for n in nodes)
+        return any(m in joined for m in FEED_MARKERS)
+
+    def screenshot(self, device: str):
+        """PIL image of the device screen, or None"""
+        try:
+            from PIL import Image
+            result = subprocess.run([self.adb_path, "-s", device, "exec-out", "screencap", "-p"],
+                                    capture_output=True, timeout=30)
+            if result.returncode != 0 or not result.stdout.startswith(b"\x89PNG"):
+                return None
+            return Image.open(io.BytesIO(result.stdout)).convert("RGB")
+        except Exception as e:
+            logger.warning(f"Screenshot of {device} failed: {e}")
+            return None
+
+    def like_is_active(self, device: str, bounds) -> Optional[bool]:
+        """True if the Like icon is blue (liked), False if grey, None if it can't be told"""
+        image = self.screenshot(device)
+        return None if image is None else like_icon_is_blue(image, bounds)
 
     def comment_on_post(self, device: str, url: str, comment: str) -> Tuple[bool, str]:
         if not comment:
@@ -901,3 +944,15 @@ class EnhancedFacebookCommentBot:
             'devices_active': devices,
             'timestamp': datetime.now().isoformat()
         }
+
+
+def like_icon_is_blue(image, bounds) -> Optional[bool]:
+    """Look at the icon part (left 60%) of the Like button: Facebook paints it blue when liked"""
+    x1, y1, x2, y2 = bounds
+    w, h = image.size
+    box = (max(0, x1), max(0, y1), min(w, x1 + int((x2 - x1) * 0.6)), min(h, y2))
+    if box[2] <= box[0] or box[3] <= box[1]:
+        return None
+    pixels = list(image.crop(box).getdata())
+    blue = sum(1 for r, g, b in pixels if b > 180 and r < 90 and 60 < g < 170)
+    return blue / len(pixels) > LIKED_BLUE_RATIO
