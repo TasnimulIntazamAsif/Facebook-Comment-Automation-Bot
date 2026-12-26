@@ -26,6 +26,7 @@ class RephraseRequest(BaseModel):
     comments: List[str] = Field(..., min_length=1, max_length=50)
     count: int = Field(..., ge=1, le=ai.MAX_COMMENTS)
     instructions: Optional[str] = Field(None, max_length=500)
+    avoid: List[str] = Field(default_factory=list, max_length=500, description="Comments other devices already have")
 
 
 class RephraseResponse(BaseModel):
@@ -68,9 +69,10 @@ def test_connection(request: Request, admin: User = Depends(require_admin), db: 
 @limiter.limit("30/minute")
 def rephrase(request: Request, payload: RephraseRequest, admin: User = Depends(require_admin),
              db: Session = Depends(get_db)):
-    """`count` reworded comments based on the given ones (same language), e.g. one per device"""
+    """Reworded comments based on the given ones (same language), one per device and all different.
+    Can return fewer than `count` if the AI keeps repeating itself."""
     try:
-        comments = ai.rephrase(db, payload.comments, payload.count, payload.instructions, admin)
+        comments = ai.rephrase(db, payload.comments, payload.count, payload.instructions, admin, payload.avoid)
     except ai.AIError as e:
         db.rollback()
         fail(e)

@@ -11,7 +11,9 @@ Providers:
 """
 import json
 import logging
+import math
 import re
+import unicodedata
 from datetime import datetime
 from typing import List, Optional
 
@@ -32,6 +34,8 @@ PROVIDERS = {
 }
 TIMEOUT_SECONDS = 60
 MAX_COMMENTS = 200
+BATCH_SIZE = 25    # comments per request: models lose count and repeat themselves in long lists
+EXTRA_ROUNDS = 3   # more requests to replace missing or repeated comments
 
 KEYS = ("ai.provider", "ai.model", "ai.base_url", "ai.api_key")
 
@@ -191,22 +195,59 @@ def parse_comments(text: str) -> List[str]:
     return cleaned
 
 
+def _same_key(text: str) -> str:
+    """Comments that differ only in case, spaces, punctuation or emoji count as the same"""
+    text = unicodedata.normalize("NFC", text).casefold()
+    # by category, not \w: Bangla vowel signs are marks and must be kept
+    return "".join(ch for ch in text if unicodedata.category(ch)[0] not in "PSZC") or text.strip()
+
+
 def rephrase(db: Session, samples: List[str], count: int, instructions: Optional[str] = None,
-             admin: Optional[User] = None) -> List[str]:
-    """`count` reworded comments based on the samples. Raises AIError."""
+             admin: Optional[User] = None, avoid: Optional[List[str]] = None) -> List[str]:
+    """
+    Up to `count` reworded comments based on the samples, one per device: all different from each other,
+    from the samples and from `avoid` (comments other devices already have). Asks again while some are
+    missing or repeated; returns fewer rather than repeat one. Raises AIError if there are none.
+    """
     samples = [s.strip() for s in samples if s and s.strip()]
     if not samples:
         raise AIError("There are no comments to rephrase")
     count = max(1, min(count, MAX_COMMENTS))
-    prompt = (f"Original comments:\n{json.dumps(samples, ensure_ascii=False, indent=0)}\n\n"
-              f"Write exactly {count} different comments based on these.")
-    if instructions and instructions.strip():
-        prompt += f"\nExtra instructions from the admin: {instructions.strip()[:500]}"
-    comments = parse_comments(complete(load_config(db), SYSTEM_PROMPT, prompt))
-    if not comments:
-        raise AIError("The AI did not return any comments. Try again.")
-    # short answer: reuse what we got rather than fail
-    result = [comments[i % len(comments)] for i in range(count)]
+    cfg = load_config(db)
+    used = [a.strip() for a in avoid or [] if a and a.strip()]
+    seen = {_same_key(t) for t in samples + used}
+    result: List[str] = []
+    empty_rounds = 0
+    for _ in range(math.ceil(count / BATCH_SIZE) + EXTRA_ROUNDS):
+        want = min(BATCH_SIZE, count - len(result))
+        prompt = (f"Original comments:\n{json.dumps(samples, ensure_ascii=False, indent=0)}\n\n"
+                  f"Write exactly {want} different comments based on these. Each one is posted by a different person "
+                  "on the same post, so no two may share the same wording or opening.")
+        taken = used + result
+        if taken:
+            prompt += ("\nThese are already used. Don't repeat them or write near copies:\n"
+                       + json.dumps(taken[-MAX_COMMENTS:], ensure_ascii=False, indent=0))
+        if instructions and instructions.strip():
+            prompt += f"\nExtra instructions from the admin: {instructions.strip()[:500]}"
+        try:
+            answer = parse_comments(complete(cfg, SYSTEM_PROMPT, prompt))
+        except AIError:
+            if result:
+                break  # keep what we already have
+            raise
+        before = len(result)
+        for c in answer:
+            key = _same_key(c)
+            if key not in seen and len(result) < count:
+                seen.add(key)
+                result.append(c)
+        if len(result) >= count:
+            break
+        empty_rounds = empty_rounds + 1 if len(result) == before else 0
+        if empty_rounds == 2:
+            break
+    if not result:
+        raise AIError("The AI did not return any new comments. Try again.")
     if admin:
-        audit(db, admin.id, "ai.rephrase", None, None, f"{len(samples)} samples -> {count} comments")
+        audit(db, admin.id, "ai.rephrase", None, None, f"{len(samples)} samples -> {len(result)} of {count} comments")
     return result

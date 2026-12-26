@@ -37,7 +37,7 @@ def env(db, monkeypatch):
 
     def fake_post(url, headers=None, json=None, timeout=None):
         calls.append({"url": url, "headers": headers, "json": json})
-        return replies["next"]
+        return replies["queue"].pop(0) if replies.get("queue") else replies["next"]
 
     monkeypatch.setattr(ai.requests, "post", fake_post)
 
@@ -166,12 +166,47 @@ def test_network_failure_is_reported_without_details(env, monkeypatch):
     assert r.status_code == 400 and "Could not reach" in r.json()["detail"] and KEY not in r.text
 
 
-def test_short_answer_is_reused_to_fill_every_device(env):
+def test_short_or_repeated_answers_are_asked_again(env):
+    admin = env["make"]("ai-admin@example.com", UserRole.ADMIN)
+    configure(admin)
+    # "Two!!" and the original "x" don't count as new comments
+    env["replies"]["queue"] = [openai_reply(["one", "two"]), openai_reply(["Two!!", "X", "three"]), openai_reply(["four"])]
+    got = admin.post("/api/admin/ai/rephrase", json={"comments": ["x"], "count": 4}).json()["comments"]
+    assert got == ["one", "two", "three", "four"]
+    second = env["calls"][1]["json"]["messages"][1]["content"]
+    assert "exactly 2" in second and '"one"' in second and '"two"' in second
+
+
+def test_never_repeats_a_comment_when_the_ai_runs_out(env):
     admin = env["make"]("ai-admin@example.com", UserRole.ADMIN)
     configure(admin)
     env["replies"]["next"] = openai_reply(["one", "two"])
     got = admin.post("/api/admin/ai/rephrase", json={"comments": ["x"], "count": 5}).json()["comments"]
-    assert got == ["one", "two", "one", "two", "one"]
+    assert got == ["one", "two"]
+    assert len(env["calls"]) == 3  # gives up after two answers with nothing new
+
+
+def test_one_device_does_not_get_another_devices_comment(env):
+    admin = env["make"]("ai-admin@example.com", UserRole.ADMIN)
+    configure(admin)
+    env["replies"]["queue"] = [openai_reply(["দারুণ অফার"]), openai_reply(["দারুন লাগলো"])]
+    got = admin.post("/api/admin/ai/rephrase", json={"comments": ["ভালো"], "count": 1, "avoid": ["দারুণ অফার!"]}).json()
+    assert got["comments"] == ["দারুন লাগলো"]
+    assert "দারুণ অফার!" in env["calls"][0]["json"]["messages"][1]["content"]
+
+
+def test_many_devices_are_asked_in_batches_and_all_differ(env):
+    admin = env["make"]("ai-admin@example.com", UserRole.ADMIN)
+    configure(admin)
+    env["replies"]["queue"] = [openai_reply([f"c{i}" for i in range(k, k + 25)]) for k in (0, 25, 50)]
+    got = admin.post("/api/admin/ai/rephrase", json={"comments": ["x"], "count": 60}).json()["comments"]
+    assert len(got) == len(set(got)) == 60 and len(env["calls"]) == 3
+
+
+def test_same_comment_check_keeps_bangla_vowel_signs():
+    assert ai._same_key("দারুণ, অফার! 🔥") == ai._same_key("দারুণ অফার")
+    assert ai._same_key("কি") != ai._same_key("কা")
+    assert ai._same_key("🔥") != ai._same_key("👍")
 
 
 @pytest.mark.parametrize("text,expected", [
