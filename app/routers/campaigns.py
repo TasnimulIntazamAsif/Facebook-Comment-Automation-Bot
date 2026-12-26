@@ -51,12 +51,12 @@ def create(request: Request, payload: CampaignCreate, user: User = Depends(requi
     campaign = svc.create_campaign(db, user, payload)
     db.commit()
     db.refresh(campaign)
-    return svc.user_view(campaign, user)
+    return svc.user_view(campaign, user, db)
 
 
 @router.get("/{campaign_id}", response_model=CampaignUserView)
 def get(campaign_id: int, user: User = Depends(require_active_user), db: Session = Depends(get_db)):
-    return svc.user_view(own_campaign(db, campaign_id, user), user)
+    return svc.user_view(own_campaign(db, campaign_id, user), user, db)
 
 
 @router.put("/{campaign_id}", response_model=CampaignUserView)
@@ -65,7 +65,7 @@ def update(campaign_id: int, payload: CampaignUpdate, user: User = Depends(requi
     """Edit the request (only while submitted or after asking for changes)"""
     campaign = own_campaign(db, campaign_id, user)
     run(db, svc.update_request, db, campaign, user, payload)
-    return svc.user_view(campaign, user)
+    return svc.user_view(campaign, user, db)
 
 
 @router.post("/{campaign_id}/approve", response_model=CampaignUserView)
@@ -73,7 +73,7 @@ def approve(campaign_id: int, payload: ApproveRequest, user: User = Depends(requ
             db: Session = Depends(get_db)):
     campaign = own_campaign(db, campaign_id, user)
     run(db, svc.transition, db, campaign, "approve", user, version=payload.version)
-    return svc.user_view(campaign, user)
+    return svc.user_view(campaign, user, db)
 
 
 @router.post("/{campaign_id}/request-changes", response_model=CampaignUserView)
@@ -81,11 +81,11 @@ def request_changes(campaign_id: int, payload: ChangeRequest, user: User = Depen
                     db: Session = Depends(get_db)):
     campaign = own_campaign(db, campaign_id, user)
     run(db, svc.transition, db, campaign, "request_changes", user, note=payload.note)
-    return svc.user_view(campaign, user)
+    return svc.user_view(campaign, user, db)
 
 
 @router.post("/{campaign_id}/cancel", response_model=CampaignUserView)
 def cancel(campaign_id: int, user: User = Depends(require_active_user), db: Session = Depends(get_db)):
     campaign = own_campaign(db, campaign_id, user)
     run(db, svc.transition, db, campaign, "cancel", user)
-    return svc.user_view(campaign, user)
+    return svc.user_view(campaign, user, db)

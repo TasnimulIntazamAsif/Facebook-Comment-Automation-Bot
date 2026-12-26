@@ -1,5 +1,5 @@
 # app/models/campaign.py
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -13,6 +13,13 @@ class CampaignStatus:
     USER_APPROVED = "user_approved"          # user approved, admin can run it
     REJECTED = "rejected"                    # admin declined the request
     CANCELLED = "cancelled"                  # user withdrew the request
+    SCHEDULED = "scheduled"                  # admin started it; the worker picks it up when due
+    RUNNING = "running"                      # the worker is running it on the devices
+    COMPLETED = "completed"                  # every action succeeded
+    PARTIAL = "partial"                      # finished, some actions failed or were skipped
+    FAILED = "failed"                        # finished, nothing succeeded
+    STOPPED = "stopped"                      # admin stopped it
+    INTERRUPTED = "interrupted"              # the worker died mid-run
 
 
 class Campaign(Base):
@@ -42,6 +49,14 @@ class Campaign(Base):
 
     proposed_at = Column(DateTime, nullable=True)
     approved_at = Column(DateTime, nullable=True)
+
+    # Running
+    scheduled_for = Column(DateTime, nullable=True)       # None = as soon as the worker sees it
+    retry_only = Column(Boolean, nullable=False, server_default="false")  # next run: only failed/skipped actions
+    stop_requested = Column(Boolean, nullable=False, server_default="false")
+    waiting_reason = Column(Text, nullable=True)          # why a scheduled run hasn't started (busy devices ...)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
 

@@ -39,6 +39,15 @@
 
     <div class="grid gap-5 lg:grid-cols-3">
       <div class="space-y-5 lg:col-span-2">
+        <!-- Progress -->
+        <section class="card hidden" id="progressCard">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="card-title !mb-0">📈 Progress</h2>
+            <span class="text-xs muted" id="progressTimes"></span>
+          </div>
+          <div id="progressBars" class="space-y-4"></div>
+        </section>
+
         <!-- Proposal -->
         <section class="card hidden" id="proposalCard">
           <h2 class="card-title">📋 The plan</h2>
@@ -101,11 +110,26 @@ const BANNERS = {
              '✕ The admin declined this request.'],
   cancelled: ['border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300',
               'You cancelled this request.'],
+  scheduled: ['border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300',
+              '⏰ Your campaign is scheduled.'],
+  running: ['border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
+            '🏃 Your campaign is running now. This page updates by itself.'],
+  completed: ['border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300',
+              '🎉 Your campaign is complete.'],
+  partial: ['border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
+            'Your campaign finished, but some actions could not be done. The admin may run them again.'],
+  failed: ['border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300',
+           "Your campaign couldn't be completed. The admin has been told and may run it again."],
+  stopped: ['border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300',
+            'The admin stopped this campaign.'],
+  interrupted: ['border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
+                'Your campaign was paused by a system interruption. The admin will continue it.'],
 };
-const EVENT_TEXT = {
-  submitted: 'Request sent', proposed: 'Plan proposed', changes_requested: 'Changes requested',
-  user_approved: 'Plan approved', rejected: 'Request declined', cancelled: 'Request cancelled',
-};
+// Owner wording for the timeline (the rest comes from EVENT_TEXT in app.js)
+const OWNER_EVENT_TEXT = {...EVENT_TEXT, submitted: 'Request sent', rejected: 'Request declined',
+                          interrupted: 'Paused', failed: "Couldn't complete"};
+const LIVE = ['scheduled', 'running'];
+let pollTimer = null;
 
 function stat(icon, label, n) {
   return `<div class="rounded-xl border border-slate-200 p-3 text-center dark:border-slate-800 ${n ? '' : 'opacity-40'}">
@@ -131,8 +155,19 @@ function render() {
   let banner = text;
   if (c.status === 'rejected' && c.reject_reason) banner += `<div class="mt-1"><b>Reason:</b> ${escapeHtml(c.reject_reason)}</div>`;
   if (c.status === 'changes_requested' && c.change_request_note) banner += `<div class="mt-1"><b>Your note:</b> ${escapeHtml(c.change_request_note)}</div>`;
+  if (c.status === 'scheduled' && c.scheduled_for) banner += ` It starts ${fmtDate(c.scheduled_for)}.`;
+  if (c.status === 'scheduled' && !c.scheduled_for) banner += ' It starts in a moment.';
   $('banner').className = `mb-5 rounded-2xl border p-4 text-sm ${cls}`;
   $('banner').innerHTML = banner;
+
+  // Progress
+  $('progressCard').classList.toggle('hidden', !c.progress);
+  if (c.progress) {
+    $('progressBars').innerHTML = progressBars(c.progress);
+    $('progressTimes').textContent = [c.started_at ? `Started ${fmtDate(c.started_at)}` : '',
+                                      c.finished_at && !LIVE.includes(c.status) ? `Finished ${fmtDate(c.finished_at)}` : '']
+                                      .filter(Boolean).join(' · ');
+  }
 
   // Proposal
   const p = c.proposal;
@@ -171,7 +206,7 @@ function render() {
   $('timeline').innerHTML = c.timeline.slice().reverse().map(e => `
     <li class="relative">
       <span class="absolute -left-[27px] top-1 size-3 rounded-full border-2 border-white bg-brand-500 dark:border-slate-900"></span>
-      <div class="text-sm font-semibold text-slate-900 dark:text-white">${EVENT_TEXT[e.status] || escapeHtml(e.status)}</div>
+      <div class="text-sm font-semibold text-slate-900 dark:text-white">${OWNER_EVENT_TEXT[e.status] || escapeHtml(e.status)}</div>
       <div class="text-xs muted">${escapeHtml(e.by)} · <span title="${escapeHtml(fmtDate(e.at))}">${timeAgo(e.at)}</span></div>
       ${e.note ? `<div class="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">${escapeHtml(e.note)}</div>` : ''}
     </li>`).join('');
@@ -218,12 +253,17 @@ async function cancelCampaign() {
 
 async function load() {
   try {
+    const wasLive = c && LIVE.includes(c.status);
     c = await api(`/api/campaigns/${id}`);
     $('content').classList.remove('hidden');
     render();
+    if (wasLive && !LIVE.includes(c.status)) toast(`Campaign ${(CAMPAIGN_STATUS[c.status] || [, , c.status])[2].toLowerCase()}`);
   } catch (e) {
-    $('notFound').classList.remove('hidden');
+    if (!c) $('notFound').classList.remove('hidden');
   }
+  // refresh every few seconds while it is scheduled or running
+  clearTimeout(pollTimer);
+  if (c && LIVE.includes(c.status)) pollTimer = setTimeout(load, 4000);
 }
 
 (async () => {

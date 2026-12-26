@@ -791,9 +791,6 @@ class EnhancedFacebookCommentBot:
                         PostAction.run_id == run_id, PostAction.device_id == item["device_id"]
                     ).all()
                 }
-                for r in records.values():
-                    r.status = 'processing'
-                db.commit()
 
                 def finish(rec: PostAction, success: bool, msg: str = "") -> None:
                     nonlocal ok_count, fail_count
@@ -829,6 +826,10 @@ class EnhancedFacebookCommentBot:
                     if not self.wait(action_delays.get(action, 0)):
                         break
                     logger.info(f"{action} on {device_ip}")
+                    # Only the action actually being performed is 'processing', so an interrupted
+                    # run shows exactly which action may have half-happened
+                    rec.status = 'processing'
+                    db.commit()
                     try:
                         if action == "like":
                             success, msg = self.like_post(device_ip, post_url)

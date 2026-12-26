@@ -17,7 +17,8 @@
     <p class="page-sub">Plan user requests, send proposals and track approvals</p>
   </div>
 
-  <div class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4" id="kpis"></div>
+  <div class="alert alert-error" id="workerWarn"></div>
+  <div class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5" id="kpis"></div>
 
   <section class="card !p-0 overflow-hidden">
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
@@ -52,6 +53,9 @@ const TABS = [
   {key: 'changes_requested', label: 'Changes requested'},
   {key: 'proposed', label: 'Plan sent'},
   {key: 'user_approved', label: 'Approved'},
+  {key: 'scheduled', label: 'Scheduled'},
+  {key: 'running', label: 'Running'},
+  {key: 'finished', label: 'Finished'},
   {key: 'rejected', label: 'Rejected'},
   {key: 'cancelled', label: 'Cancelled'},
   {key: '', label: 'All'},
@@ -82,9 +86,15 @@ async function load() {
       kpi('New requests', n('submitted'), 'text-sky-600 dark:text-sky-400', 'submitted') +
       kpi('Changes requested', n('changes_requested'), 'text-rose-600 dark:text-rose-400', 'changes_requested') +
       kpi('Waiting for user', n('proposed'), 'text-amber-600 dark:text-amber-400', 'proposed') +
-      kpi('Approved, ready to run', n('user_approved'), 'text-emerald-600 dark:text-emerald-400', 'user_approved');
+      kpi('Approved, ready to run', n('user_approved'), 'text-emerald-600 dark:text-emerald-400', 'user_approved') +
+      kpi('Running / scheduled', n('running') + n('scheduled'), 'text-brand-600 dark:text-brand-400', n('running') ? 'running' : 'scheduled');
+    const w = res.worker;
+    const needed = n('running') + n('scheduled') + n('user_approved') > 0;
+    $('workerWarn').className = 'alert alert-error' + (w && !w.alive && needed ? ' show' : '');
+    $('workerWarn').innerHTML = w && !w.alive ? `⚠️ <b>The worker is not running</b>, so approved campaigns won't start. Start it on the server with <code>python worker.py</code>.` : '';
     $('tabs').innerHTML = TABS.map(t => {
-      const count = t.key === 'attention' ? res.needs_attention : t.key ? n(t.key) : res.counts.total || 0;
+      const finished = ['completed', 'partial', 'failed', 'stopped', 'interrupted'].reduce((x, k) => x + n(k), 0);
+      const count = t.key === 'attention' ? res.needs_attention : t.key === 'finished' ? finished : t.key ? n(t.key) : res.counts.total || 0;
       return `<button class="tab ${tab === t.key ? 'active' : ''}" onclick="setTab('${t.key}')">${t.label}${count ? ` (${count})` : ''}</button>`;
     }).join('');
     setNavCount('navCampaigns', res.needs_attention);

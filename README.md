@@ -33,7 +33,12 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 - Tailwind CSS. **Light mode by default** with a dark mode switch, remembered per browser.
 - Admins see the Automation and Users pages. Regular users can't open admin pages or call admin APIs.
 
-> **Coming next:** running approved campaigns from the campaign page in a background worker (so runs survive restarts), with several campaigns at once on different phones. Until then, run approved plans from the Automation page.
+**Running campaigns (background worker)**
+- The admin presses **Start now** (or schedules it for the plan's start time). A separate **worker** process runs it, so it keeps going if the web server restarts or the browser is closed.
+- Several campaigns can run at once on different phones. A phone works on one run at a time, including runs started from the Automation page. A campaign whose phones are busy waits and shows which run has them.
+- Live progress: the admin sees every phone's result with the reason for failures, and the user sees counts only ("8 of 12 likes done").
+- **Stop** finishes the current action, then stops. **Retry failed & skipped** runs only what didn't work.
+- If the worker dies mid-run, the campaign is marked **Interrupted** when it comes back. An action that was half done is marked **Unknown** and never repeated automatically, so nothing is posted twice.
 
 ---
 
@@ -120,6 +125,22 @@ The phone list is in `config.json`. You can also manage it from the Automation p
 
 ## ▶️ Running
 
+You run **two processes**: the web server and the worker. Open two terminals:
+
+```powershell
+# terminal 1 - web server
+.venv\Scripts\Activate.ps1
+python main.py
+
+# terminal 2 - background worker (runs campaigns on the phones)
+.venv\Scripts\Activate.ps1
+python worker.py
+```
+
+Without the worker, everything else works, but started campaigns wait. The campaign pages show a red warning when the worker isn't running. Only one worker can run at a time; a second one refuses to start. Stop it with `Ctrl + C`: running campaigns finish their current action and are marked *Interrupted*, so you can retry them later.
+
+The web server:
+
 ```powershell
 .venv\Scripts\Activate.ps1
 python main.py
@@ -143,7 +164,8 @@ Stop the server with `Ctrl + C`.
 1. **User:** **My campaigns → + New request**, fill in the post link and sample comments, then **Send request**.
 2. **Admin:** **Campaigns** shows it under *Needs attention*. Open it, tick the actions, pick phones (**Select N online** uses the requested number), press **✨ Fill comments from samples** and edit them, set the timing, write a message and press **📨 Send proposal**. **💾 Save draft** keeps your work without showing it to the user. **Reject request** asks for a reason.
 3. **User:** opens the campaign, reviews the plan and presses **✓ Approve plan** or **Request changes**.
-4. **Admin:** approved campaigns appear under *Approved, ready to run*.
+4. **Admin:** approved campaigns appear under *Approved, ready to run*. Open one and press **▶️ Start now**, or **⏰ Start at …** if the plan has a start time. Watch the progress and per-phone results; use **⏹ Stop** or **↻ Retry failed & skipped** as needed.
+5. **User:** sees the progress as counts and gets an email when it starts and when it finishes.
 
 ### Using the automation panel
 
@@ -224,7 +246,8 @@ app/
   models/            Database tables
   schemas/           API request/response shapes
   routers/           /auth, /api/campaigns, /api/admin/campaigns, /api/admin/users and the HTML pages
-  services/          Campaign workflow, user actions, email, audit log
+  services/          Campaign workflow, device locks and runs, user actions, email, audit log
+  worker.py          Background worker that runs campaigns
 alembic/             Database migrations
 pages/               HTML pages (login, signup, admin/* incl. campaign board and plan builder, user/* campaigns)
 static/
@@ -234,6 +257,7 @@ tests/               Automated tests
 tools/ADBKeyboard.apk  Installed on phones for Bangla typing
 config.json          Phone list and default post URL
 main.py              Starts the web server
+worker.py            Starts the background worker (app/worker.py)
 ```
 
 Older standalone scripts (`facebook_like_bot.py`, `fb_commnt_auto_earlier.py`, `utils.py`) and `install_socksdroid.ps1` (installs the SOCKS5 proxy app on phones) are kept for reference. The web app doesn't use them.
@@ -248,7 +272,7 @@ Older standalone scripts (`facebook_like_bot.py`, `fb_commnt_auto_earlier.py`, `
 
 ## ⚠️ Known limitations
 
-- Only **one automation run at a time** across the whole system. This changes with the campaign work.
-- Runs happen inside the web server process. Restarting the server stops a running or scheduled run.
+- The **Automation page** still runs one batch at a time, inside the web server. Restarting the server cuts that batch off; its phones are freed automatically about 2 minutes later. Campaigns are not affected, since they run in the worker.
+- One worker per installation (it runs campaigns in parallel threads).
 - **Docker files are out of date.** `Dockerfile` and `docker-compose.yml` still point to old scripts and won't start the web app yet. Run it locally as described above.
 - Automating many Facebook accounts is against Facebook's terms and can get accounts restricted or banned.

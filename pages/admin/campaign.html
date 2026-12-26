@@ -33,6 +33,31 @@
 
     <div id="banner" class="mb-5 hidden rounded-2xl border p-4 text-sm"></div>
 
+    <!-- Run -->
+    <section class="card mb-5 hidden" id="runCard">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="card-title !mb-0">▶️ Run</h2>
+        <div class="flex flex-wrap gap-2" id="runButtons"></div>
+      </div>
+      <div class="alert alert-error" id="workerWarn"></div>
+      <div id="runInfo" class="mb-4 text-sm text-slate-700 dark:text-slate-300"></div>
+      <div id="runProgress" class="space-y-3"></div>
+      <div id="resultsBox" class="mt-6 hidden">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-200">Per-device results</h3>
+          <span class="text-xs muted" id="runHistory"></span>
+        </div>
+        <div class="-mx-5 max-h-[28rem] overflow-auto border-y border-slate-200 dark:border-slate-800">
+          <table class="table">
+            <thead class="sticky top-0 z-10 bg-white dark:bg-slate-900">
+              <tr><th class="!pl-5">Device</th><th>👍 Like</th><th>💬 Comment</th><th>↗️ Share</th><th class="!pr-5">Notes</th></tr>
+            </thead>
+            <tbody id="resultRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <div class="grid gap-5 lg:grid-cols-3">
       <div class="space-y-5 lg:col-span-2">
 
@@ -194,9 +219,14 @@ let c = null;
 let devices = [];       // [{ip, selected, comment}]
 let online = new Set();
 
-const EVENT_TEXT = {
-  submitted: 'Request submitted', proposed: 'Plan proposed', changes_requested: 'Changes requested',
-  user_approved: 'Plan approved', rejected: 'Request rejected', cancelled: 'Request cancelled',
+let busy = {};          // device ip -> {label, campaign_id, kind}
+let worker = null;
+let pollTimer = null;
+const LIVE = ['scheduled', 'running'];
+const RUN_VISIBLE = ['user_approved', 'scheduled', 'running', 'completed', 'partial', 'failed', 'stopped', 'interrupted'];
+const RESULT_BADGE = {
+  success: ['badge-success', 'Done'], failed: ['badge-failed', 'Failed'], skipped: ['badge-skipped', 'Skipped'],
+  unknown: ['badge-amber', 'Unknown'], processing: ['badge-processing', 'Running…'], pending: ['badge-pending', 'Waiting'],
 };
 const ACTIONS = ['like', 'comment', 'share'];
 const cap = a => a[0].toUpperCase() + a.slice(1);
@@ -239,7 +269,8 @@ function renderDevices() {
     return `<tr>
       <td class="!pl-5"><input class="checkbox" type="checkbox" ${d.selected ? 'checked' : ''} onchange="devices[${i}].selected=this.checked;updateCount()"></td>
       <td class="font-mono text-xs">${escapeHtml(d.ip)}</td>
-      <td><span class="dot ${on ? 'on' : 'off'}"></span><span class="${on ? 'status-online' : 'status-offline'}">${on ? 'online' : 'offline'}</span></td>
+      <td class="whitespace-nowrap"><span class="dot ${on ? 'on' : 'off'}"></span><span class="${on ? 'status-online' : 'status-offline'}">${on ? 'online' : 'offline'}</span>
+        ${busy[d.ip] && busy[d.ip].campaign_id !== c.id ? `<div class="text-xs font-medium text-amber-600 dark:text-amber-400" title="Busy until that run ends">busy · ${escapeHtml(busy[d.ip].label)}</div>` : ''}</td>
       <td class="comment-col !pr-5"><input class="input !py-2" type="text" maxlength="1000" value="${escapeHtml(d.comment || '')}" placeholder="Comment for this device" oninput="devices[${i}].comment=this.value"></td>
     </tr>`;
   }).join('');
@@ -349,7 +380,9 @@ function render() {
     proposed: ['border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
                '⏳ Waiting for the user to approve the plan. You can still revise it and send it again.'],
     user_approved: ['border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300',
-                    '✅ The user approved this plan. Running campaigns from here comes in the next update; until then use the Automation page. Changing the plan now sends it back to the user for approval.'],
+                    '✅ The user approved this plan. Start it in the Run section. Changing the plan now sends it back to the user for approval.'],
+    interrupted: ['border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300',
+                  '⚠️ The worker stopped during this run. Actions marked <b>Unknown</b> may have happened: check those phones. <b>Retry</b> runs only the failed and skipped actions, never the unknown ones.'],
     rejected: ['border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300',
                `✕ Rejected: ${escapeHtml(c.reject_reason || '')}`],
     cancelled: ['border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300',
@@ -379,6 +412,8 @@ function render() {
   $('previewCard').classList.toggle('hidden', !c.proposal);
   $('preview').innerHTML = c.proposal ? summaryHtml(c.proposal) + (c.admin_message ? `<div class="rounded-md bg-brand-50 px-2.5 py-2 text-xs dark:bg-brand-500/10">💬 ${escapeHtml(c.admin_message)}</div>` : '') : '';
 
+  renderRun();
+
   $('timeline').innerHTML = c.timeline.slice().reverse().map(e => `
     <li class="relative">
       <span class="absolute -left-[27px] top-1 size-3 rounded-full border-2 border-white bg-brand-500 dark:border-slate-900"></span>
@@ -386,6 +421,111 @@ function render() {
       <div class="text-xs muted">${escapeHtml(e.by)} · <span title="${escapeHtml(fmtDate(e.at))}">${timeAgo(e.at)}</span></div>
       ${e.note ? `<div class="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">${escapeHtml(e.note)}</div>` : ''}
     </li>`).join('');
+}
+
+// ---------- run ----------
+
+function renderRun() {
+  const visible = RUN_VISIBLE.includes(c.status);
+  $('runCard').classList.toggle('hidden', !visible);
+  if (!visible) return;
+
+  const btn = (label, fn, cls) => `<button class="btn ${cls} btn-sm" onclick="${fn}">${label}</button>`;
+  const planned = c.planned_start && new Date(c.planned_start) > new Date();
+  let buttons = '';
+  if (c.can_start) {
+    buttons += btn('▶️ Start now', "startRun('now')", 'btn-success');
+    if (planned) buttons += btn(`⏰ Start at ${fmtDate(c.planned_start)}`, "startRun('planned')", 'btn-secondary');
+  }
+  if (c.can_unschedule) buttons += btn('Unschedule', 'unscheduleRun()', 'btn-secondary');
+  if (c.can_stop) buttons += btn('⏹ Stop', 'stopRun()', 'btn-danger');
+  if (c.can_retry) buttons += btn('↻ Retry failed & skipped', 'retryRun()', 'btn-primary');
+  $('runButtons').innerHTML = buttons;
+
+  const needsWorker = ['user_approved', 'scheduled', 'running'].includes(c.status);
+  const down = worker && !worker.alive;
+  $('workerWarn').className = 'alert alert-error' + (needsWorker && down ? ' show' : '');
+  $('workerWarn').innerHTML = down ? `⚠️ <b>The worker is not running</b>, so campaigns won't start. Start it on the server with <code class="rounded bg-white/60 px-1 dark:bg-black/30">python worker.py</code>${worker.last_seen ? ` (last seen ${timeAgo(worker.last_seen)})` : ''}.` : '';
+
+  let info = '';
+  if (c.status === 'user_approved') info = 'Ready to run. The worker runs it on the planned devices.';
+  if (c.status === 'scheduled') {
+    info = c.scheduled_for ? `⏰ Scheduled for <b>${fmtDate(c.scheduled_for)}</b> (${timeAgo(c.scheduled_for)}).` : '⏳ Starting as soon as the worker picks it up.';
+    if (c.retry_only) info += ' Only the failed and skipped actions will run.';
+    if (c.waiting_reason) info += `<div class="mt-1 text-amber-700 dark:text-amber-400">${escapeHtml(c.waiting_reason)}</div>`;
+  }
+  if (c.status === 'running') info = `🏃 Running since ${fmtDate(c.started_at)}.` + (c.stop_requested ? ' <b>Stopping after the current action…</b>' : '');
+  if (['completed', 'partial', 'failed', 'stopped', 'interrupted'].includes(c.status) && c.finished_at)
+    info = `${EVENT_TEXT[c.status]} ${fmtDate(c.finished_at)}.`;
+  $('runInfo').innerHTML = info;
+  $('runProgress').innerHTML = c.progress ? progressBars(c.progress, true) : '';
+}
+
+function renderResults(res) {
+  const show = res && res.runs.length > 0;
+  $('resultsBox').classList.toggle('hidden', !show);
+  if (!show) return;
+  const byIp = {};
+  res.rows.forEach(r => { (byIp[r.device_ip] ||= {})[r.action] = r; });
+  const cell = r => {
+    if (!r) return '<span class="muted">—</span>';
+    const [cls, label] = RESULT_BADGE[r.status] || ['badge-muted', r.status];
+    return `<span class="badge ${cls}" ${r.error ? `title="${escapeHtml(r.error)}"` : ''}>${label}</span>`;
+  };
+  $('resultRows').innerHTML = Object.entries(byIp).map(([ip, a]) => {
+    const notes = Object.values(a).filter(r => r.error && r.status !== 'success').map(r => `${r.action}: ${r.error}`).join(' | ');
+    return `<tr>
+      <td class="!pl-5 font-mono text-xs">${escapeHtml(ip)}</td>
+      <td>${cell(a.like)}</td><td>${cell(a.comment)}</td><td>${cell(a.share)}</td>
+      <td class="!pr-5 text-xs text-rose-600 dark:text-rose-400">${escapeHtml(notes)}</td></tr>`;
+  }).join('');
+  $('runHistory').textContent = `${res.runs.length} run${res.runs.length > 1 ? 's' : ''}`;
+  busy = res.busy_devices || busy;
+}
+
+async function refresh() {
+  try {
+    const [camp, res, w] = await Promise.all([
+      api(`/api/admin/campaigns/${id}`),
+      api(`/api/admin/campaigns/${id}/results`).catch(() => null),
+      api('/api/admin/worker').catch(() => null),
+    ]);
+    const wasLive = c && LIVE.includes(c.status);
+    c = camp; worker = w;
+    render();
+    renderResults(res);
+    if (wasLive && !LIVE.includes(c.status)) toast(`Campaign ${EVENT_TEXT[c.status].toLowerCase()}`);
+  } catch (e) { /* keep the page as it is */ }
+  schedulePoll();
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  // fast while it is running, slower otherwise (to notice the worker coming up)
+  pollTimer = setTimeout(refresh, c && LIVE.includes(c.status) ? 3000 : 15000);
+}
+
+async function runAction(path, body, okMsg) {
+  try {
+    c = await api(`/api/admin/campaigns/${id}/${path}`, body ? {json: body} : {method: 'POST'});
+    render();
+    toast(okMsg);
+    refresh();
+  } catch (e) { toast('❌ ' + e.message); }
+}
+
+function startRun(when) {
+  if (when === 'now' && !confirm('Start this campaign now on the planned devices?')) return;
+  runAction('start', {when}, when === 'now' ? '▶️ Starting…' : '⏰ Scheduled');
+}
+function retryRun() {
+  if (!confirm('Run the failed and skipped actions again? Actions marked Unknown are not repeated.')) return;
+  runAction('retry', {when: 'now'}, '↻ Retry scheduled');
+}
+function unscheduleRun() { runAction('unschedule', null, 'Unscheduled'); }
+function stopRun() {
+  if (!confirm('Stop this campaign? The action that is running now finishes first.')) return;
+  runAction('stop', null, '⏹ Stopping after the current action…');
 }
 
 // ---------- actions ----------
@@ -441,12 +581,20 @@ async function reject() {
   }
   $('content').classList.remove('hidden');
   try {
-    const [cfg, adb] = await Promise.all([api('/api/admin/config'), api('/api/admin/adb/devices').catch(() => ({devices: []}))]);
+    const [cfg, adb, locks, w] = await Promise.all([
+      api('/api/admin/config'),
+      api('/api/admin/adb/devices').catch(() => ({devices: []})),
+      api('/api/admin/device-locks').catch(() => ({})),
+      api('/api/admin/worker').catch(() => null),
+    ]);
     devices = (cfg.devices || []).map(ip => ({ip, selected: false, comment: ''}));
     online = new Set((adb.devices || []).filter(d => d.state === 'online').map(d => d.serial));
+    busy = locks;
+    worker = w;
   } catch (e) { toast('Could not load devices: ' + e.message); }
   render();
   fillPlan(c.plan);
+  refresh();
 })();
 </script>
 </body>

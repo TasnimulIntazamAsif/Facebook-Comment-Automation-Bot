@@ -158,7 +158,43 @@ const CAMPAIGN_STATUS = {
   user_approved: ['badge-green', 'Approved', 'Approved'],
   rejected: ['badge-muted', 'Rejected', 'Declined'],
   cancelled: ['badge-muted', 'Cancelled', 'Cancelled'],
+  scheduled: ['badge-blue', 'Scheduled', 'Scheduled'],
+  running: ['badge-amber', 'Running', 'Running'],
+  completed: ['badge-green', 'Completed', 'Completed'],
+  partial: ['badge-amber', 'Partly completed', 'Partly completed'],
+  failed: ['badge-red', 'Failed', "Couldn't complete"],
+  stopped: ['badge-muted', 'Stopped', 'Stopped'],
+  interrupted: ['badge-red', 'Interrupted', 'Paused'],
 };
+
+// Timeline wording for each status
+const EVENT_TEXT = {
+  submitted: 'Request submitted', proposed: 'Plan proposed', changes_requested: 'Changes requested',
+  user_approved: 'Plan approved', rejected: 'Request rejected', cancelled: 'Request cancelled',
+  scheduled: 'Scheduled to run', running: 'Started running', completed: 'Completed',
+  partial: 'Finished (partly)', failed: 'Finished (failed)', stopped: 'Stopped', interrupted: 'Interrupted',
+};
+
+/** One progress bar per action: progress = {like: {done, total, failed?...}, ...} */
+function progressBars(progress, detailed = false) {
+  const names = {like: '👍 Likes', comment: '💬 Comments', share: '↗️ Shares'};
+  return Object.entries(progress || {}).map(([a, p]) => {
+    const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+    const extra = detailed ? [
+      p.failed ? `<span class="text-rose-600 dark:text-rose-400">${p.failed} failed</span>` : '',
+      p.skipped ? `<span>${p.skipped} skipped</span>` : '',
+      p.unknown ? `<span class="text-amber-600 dark:text-amber-400" title="Interrupted during this action: check the phone">${p.unknown} unknown</span>` : '',
+      p.running ? `<span class="text-brand-600 dark:text-brand-400">${p.running} running</span>` : '',
+    ].filter(Boolean).join(' · ') : '';
+    return `<div>
+      <div class="mb-1 flex items-baseline justify-between gap-2 text-sm">
+        <span class="font-medium text-slate-800 dark:text-slate-200">${names[a] || escapeHtml(a)}</span>
+        <span class="text-xs muted"><b class="text-slate-800 dark:text-slate-200">${p.done}</b> of ${p.total} done${extra ? ' · ' + extra : ''}</span>
+      </div>
+      <div class="progress !my-0"><div style="width:${pct}%"></div></div>
+    </div>`;
+  }).join('');
+}
 
 function campaignBadge(status, forOwner = false) {
   const [cls, adminLabel, ownerLabel] = CAMPAIGN_STATUS[status] || ['badge-muted', status, status];

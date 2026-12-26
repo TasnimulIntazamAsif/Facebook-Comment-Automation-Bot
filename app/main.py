@@ -26,6 +26,10 @@ from app.schemas import *
 from app.automation.engine import EnhancedFacebookCommentBot
 from app.services.users import ensure_first_admin
 from app.services.devices import load_config, save_config
+from app.services.runs import (
+    Heartbeat, acquire_devices, busy_devices, describe_busy, ensure_devices, release_devices, release_stale_locks,
+)
+from app.services.worker_status import worker_info
 from app.auth.deps import require_admin
 from app.limiter import limiter
 from app.routers import admin_campaigns, admin_users, auth, campaigns, pages
@@ -505,16 +509,26 @@ async def post_batch_actions(request: ActionBatchRequest, db: Session = Depends(
         if missing:
             raise HTTPException(status_code=400, detail=f"Comment text missing for: {', '.join(missing)}")
 
-    run = AutomationRun(status='scheduled' if request.start_at else 'running')
+    ips = list(dict.fromkeys(d.device_ip.strip() for d in request.devices))
+    release_stale_locks(db, kinds=["manual"])  # an earlier run whose web process died
+    rows = ensure_devices(db, ips)
+    now = datetime.now()
+    run = AutomationRun(kind="manual", status='scheduled' if request.start_at else 'running',
+                        start_time=now, heartbeat_at=now)
     db.add(run)
-    db.commit()
+    db.flush()
+    busy = acquire_devices(db, run.id, ips)
+    if busy:
+        detail = f"These devices are busy: {describe_busy(db, busy)}"
+        db.rollback()
+        raise HTTPException(status_code=409, detail=detail)
 
     devices = []
     for item in request.devices:
-        device = db.query(Device).filter(Device.device_ip == item.device_ip).first()
-        if not device:
-            device = bot.register_device(item.device_ip)
-        devices.append({"device_ip": item.device_ip, "device_id": device.id})
+        device = rows[item.device_ip.strip()]
+        if any(d["device_id"] == device.id for d in devices):
+            continue
+        devices.append({"device_ip": device.device_ip, "device_id": device.id})
         for action in actions:
             text = None
             if action == "comment":
@@ -532,7 +546,8 @@ async def post_batch_actions(request: ActionBatchRequest, db: Session = Depends(
     bot.scheduled_start = request.start_at if request.start_at and request.start_at > datetime.now() else None
 
     threading.Thread(
-        target=bot.run_post_actions,
+        target=run_manual_with_lock,
+        args=(run.id,),
         kwargs=dict(
             run_id=run.id,
             post_url=request.post_url,
@@ -558,6 +573,35 @@ async def post_batch_actions(request: ActionBatchRequest, db: Session = Depends(
     }
 
 
+def run_manual_with_lock(run_id: int, **kwargs) -> None:
+    """Run an Automation-page batch while keeping its heartbeat, then free its devices"""
+    heartbeat = Heartbeat(run_id).start()
+    try:
+        bot.run_post_actions(run_id=run_id, **kwargs)
+    finally:
+        heartbeat.stop()
+        db = get_session()
+        try:
+            release_devices(db, run_id)
+            db.commit()
+        finally:
+            db.close()
+
+
+@admin_api.get("/device-locks", tags=["ADB"])
+def device_locks(db: Session = Depends(get_db)):
+    """Devices currently in use by a campaign or an Automation-page run"""
+    release_stale_locks(db, kinds=["manual"])
+    db.commit()
+    return busy_devices(db)
+
+
+@admin_api.get("/worker", tags=["Automation"])
+def worker_state(db: Session = Depends(get_db)):
+    """Is the background worker (python worker.py) running?"""
+    return worker_info(db)
+
+
 @admin_api.get("/actions", response_model=List[PostActionResponse], tags=["Actions"])
 async def get_actions(
         run_id: Optional[int] = None,
@@ -567,7 +611,9 @@ async def get_actions(
 ):
     """List like/comment/share actions (latest run if run_id is omitted)"""
     if run_id is None:
-        latest = db.query(PostAction.run_id).order_by(PostAction.id.desc()).first()
+        # The Automation page shows its own (manual) runs, not campaign runs
+        latest = (db.query(PostAction.run_id).join(AutomationRun, PostAction.run_id == AutomationRun.id)
+                  .filter(AutomationRun.kind == "manual").order_by(PostAction.id.desc()).first())
         if not latest:
             return []
         run_id = latest[0]
@@ -593,7 +639,8 @@ async def get_automation_status(db: Session = Depends(get_db)):
     status = bot.get_automation_status()
 
     # Get latest run stats
-    latest_run = db.query(AutomationRun).order_by(AutomationRun.start_time.desc()).first()
+    latest_run = (db.query(AutomationRun).filter(AutomationRun.kind == "manual")
+                  .order_by(AutomationRun.start_time.desc()).first())
 
     return AutomationStatus(
         is_running=status['is_running'],

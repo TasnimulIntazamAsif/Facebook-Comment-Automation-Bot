@@ -7,9 +7,15 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import require_admin
 from app.database import get_db
-from app.models import Campaign, User
-from app.schemas.campaign import CampaignAdminList, CampaignAdminView, CampaignPlan, ProposeRequest, RejectRequest
+from datetime import datetime
+
+from app.models import AutomationRun, Campaign, CampaignStatus, PostAction, User
+from app.schemas.campaign import (
+    CampaignAdminList, CampaignAdminView, CampaignPlan, CampaignResults, ProposeRequest, RejectRequest, StartRequest,
+)
 from app.services import campaigns as svc
+from app.services.runs import busy_devices
+from app.services.worker_status import worker_info
 
 router = APIRouter(prefix="/api/admin/campaigns", tags=["Admin: Campaigns"])
 
@@ -37,6 +43,8 @@ def list_campaigns(status_filter: Optional[str] = None, q: Optional[str] = None,
     query = db.query(Campaign).join(User, Campaign.user_id == User.id)
     if status_filter == "attention":
         query = query.filter(Campaign.status.in_(svc.NEEDS_ADMIN))
+    elif status_filter == "finished":
+        query = query.filter(Campaign.status.in_(svc.FINISHED))
     elif status_filter:
         query = query.filter(Campaign.status == status_filter)
     if q:
@@ -53,12 +61,13 @@ def list_campaigns(status_filter: Optional[str] = None, q: Optional[str] = None,
         } for c in rows],
         "counts": {**counts, "total": sum(counts.values())},
         "needs_attention": sum(counts.get(s, 0) for s in svc.NEEDS_ADMIN),
+        "worker": worker_info(db),
     }
 
 
 @router.get("/{campaign_id}", response_model=CampaignAdminView)
 def get(campaign_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return svc.admin_view(get_or_404(db, campaign_id), admin)
+    return svc.admin_view(get_or_404(db, campaign_id), admin, db)
 
 
 @router.put("/{campaign_id}/plan", response_model=CampaignAdminView)
@@ -67,7 +76,7 @@ def save_plan(campaign_id: int, plan: CampaignPlan, admin: User = Depends(requir
     """Save the working plan. The user doesn't see it until it is proposed."""
     campaign = get_or_404(db, campaign_id)
     run(db, svc.save_plan, db, campaign, plan, admin)
-    return svc.admin_view(campaign, admin)
+    return svc.admin_view(campaign, admin, db)
 
 
 @router.post("/{campaign_id}/propose", response_model=CampaignAdminView)
@@ -76,7 +85,7 @@ def propose(campaign_id: int, payload: ProposeRequest, admin: User = Depends(req
     """Send the saved plan to the user for approval"""
     campaign = get_or_404(db, campaign_id)
     run(db, svc.transition, db, campaign, "propose", admin, note=payload.message)
-    return svc.admin_view(campaign, admin)
+    return svc.admin_view(campaign, admin, db)
 
 
 @router.post("/{campaign_id}/reject", response_model=CampaignAdminView)
@@ -84,4 +93,75 @@ def reject(campaign_id: int, payload: RejectRequest, admin: User = Depends(requi
            db: Session = Depends(get_db)):
     campaign = get_or_404(db, campaign_id)
     run(db, svc.transition, db, campaign, "reject", admin, note=payload.reason)
-    return svc.admin_view(campaign, admin)
+    return svc.admin_view(campaign, admin, db)
+
+
+# ---------------- running ----------------
+
+@router.post("/{campaign_id}/start", response_model=CampaignAdminView)
+def start(campaign_id: int, payload: StartRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Hand an approved campaign to the worker: now, or at the plan's start time"""
+    campaign = get_or_404(db, campaign_id)
+    run(db, svc.transition, db, campaign, "start", admin, scheduled_for=_when(campaign, payload.when))
+    return svc.admin_view(campaign, admin, db)
+
+
+@router.post("/{campaign_id}/retry", response_model=CampaignAdminView)
+def retry(campaign_id: int, payload: StartRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Run the failed and skipped actions again (never the ones that may already have happened)"""
+    campaign = get_or_404(db, campaign_id)
+    run(db, svc.transition, db, campaign, "retry", admin, scheduled_for=_when(campaign, payload.when))
+    return svc.admin_view(campaign, admin, db)
+
+
+@router.post("/{campaign_id}/unschedule", response_model=CampaignAdminView)
+def unschedule(campaign_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    campaign = get_or_404(db, campaign_id)
+    run(db, svc.unschedule, db, campaign, admin)
+    return svc.admin_view(campaign, admin, db)
+
+
+@router.post("/{campaign_id}/stop", response_model=CampaignAdminView)
+def stop(campaign_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Ask the worker to stop after the action it is doing now"""
+    campaign = get_or_404(db, campaign_id)
+    run(db, svc.request_stop, db, campaign, admin)
+    return svc.admin_view(campaign, admin, db)
+
+
+@router.get("/{campaign_id}/results", response_model=CampaignResults)
+def results(campaign_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Per device and action: the latest result across all runs"""
+    campaign = get_or_404(db, campaign_id)
+    latest = svc.latest_results(db, campaign)
+    rows = []
+    for ip, action in svc.planned_pairs(campaign):
+        r = latest.get((ip, action))
+        rows.append({
+            "device_ip": ip, "action": action,
+            "status": r.status if r else "pending",
+            "error": r.error_message if r else None,
+            "executed_at": r.executed_at if r else None,
+            "run_id": r.run_id if r else None,
+        })
+    runs = db.query(AutomationRun).filter(AutomationRun.campaign_id == campaign.id).order_by(AutomationRun.id.desc()).all()
+    counts = dict(db.query(PostAction.run_id, func.count(PostAction.id))
+                  .filter(PostAction.run_id.in_([r.id for r in runs] or [0])).group_by(PostAction.run_id).all())
+    return {
+        "rows": rows,
+        "runs": [{"id": r.id, "status": r.status, "start_time": r.start_time, "end_time": r.end_time,
+                  "actions": counts.get(r.id, 0)} for r in runs],
+        "busy_devices": busy_devices(db),
+    }
+
+
+def _when(campaign: Campaign, when: str):
+    if when == "now":
+        return None
+    start_at = (campaign.proposed_plan or {}).get("start_at")
+    if not start_at:
+        raise HTTPException(status_code=400, detail="The plan has no start time; use Start now")
+    start = datetime.fromisoformat(start_at)
+    if start <= datetime.now():
+        raise HTTPException(status_code=400, detail="The plan's start time has passed; use Start now")
+    return start

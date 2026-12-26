@@ -10,6 +10,14 @@ an audit entry, and emails the other side.
         ▼            changes ▼  │                     ▼
      rejected        changes_requested             proposed
     cancel (user): submitted / proposed / changes_requested → cancelled
+
+Running (admin starts it, the worker runs it):
+
+    user_approved ──start──▶ scheduled ──(worker)──▶ running ──▶ completed / partial / failed
+          ▲                     │                       │              stopped / interrupted
+          └────unschedule───────┘                  stop │                    │
+                                                        ▼              retry │ (failed + skipped only)
+                                                     stopped ─────▶ scheduled ◀┘
 """
 import logging
 from datetime import datetime
@@ -18,7 +26,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Campaign, CampaignEvent, CampaignStatus as S, User, UserRole, UserStatus
+from app.models import AutomationRun, Campaign, CampaignEvent, CampaignStatus as S, PostAction, User, UserRole, UserStatus
 from app.schemas.campaign import CampaignPlan
 from app.services.audit import audit
 from app.services.devices import configured_devices
@@ -33,6 +41,13 @@ STATUS_LABELS = {
     S.USER_APPROVED: "Approved",
     S.REJECTED: "Rejected",
     S.CANCELLED: "Cancelled",
+    S.SCHEDULED: "Scheduled",
+    S.RUNNING: "Running",
+    S.COMPLETED: "Completed",
+    S.PARTIAL: "Partly completed",
+    S.FAILED: "Failed",
+    S.STOPPED: "Stopped",
+    S.INTERRUPTED: "Interrupted",
 }
 
 # action -> (who, allowed from-statuses, to-status)
@@ -42,11 +57,15 @@ TRANSITIONS = {
     "approve": ("user", {S.PROPOSED}, S.USER_APPROVED),
     "request_changes": ("user", {S.PROPOSED}, S.CHANGES_REQUESTED),
     "cancel": ("user", {S.SUBMITTED, S.PROPOSED, S.CHANGES_REQUESTED}, S.CANCELLED),
+    "start": ("admin", {S.USER_APPROVED}, S.SCHEDULED),
+    "retry": ("admin", {S.PARTIAL, S.FAILED, S.STOPPED, S.INTERRUPTED}, S.SCHEDULED),
 }
+FINISHED = {S.COMPLETED, S.PARTIAL, S.FAILED, S.STOPPED, S.INTERRUPTED}
+RUN_STATUSES = {S.SCHEDULED, S.RUNNING} | FINISHED
 USER_EDITABLE = {S.SUBMITTED, S.CHANGES_REQUESTED}
 ADMIN_PLANNABLE = {S.SUBMITTED, S.CHANGES_REQUESTED, S.PROPOSED, S.USER_APPROVED}
 # Statuses the admin should look at
-NEEDS_ADMIN = {S.SUBMITTED, S.CHANGES_REQUESTED, S.USER_APPROVED}
+NEEDS_ADMIN = {S.SUBMITTED, S.CHANGES_REQUESTED, S.USER_APPROVED, S.INTERRUPTED}
 
 # Rough timings used for the user's duration estimate
 SECONDS_TO_OPEN_POST = 30
@@ -136,15 +155,18 @@ def save_plan(db: Session, campaign: Campaign, plan: CampaignPlan, admin: User) 
 
 # ---------------- transitions ----------------
 
-def _record(db: Session, campaign: Campaign, actor: User, to_status: str, note: Optional[str]) -> None:
-    db.add(CampaignEvent(campaign_id=campaign.id, actor_id=actor.id, from_status=campaign.status,
+def _record(db: Session, campaign: Campaign, actor: Optional[User], to_status: str, note: Optional[str]) -> None:
+    """actor None = the system (worker)"""
+    actor_id = actor.id if actor else None
+    db.add(CampaignEvent(campaign_id=campaign.id, actor_id=actor_id, from_status=campaign.status,
                          to_status=to_status, note=note))
-    audit(db, actor.id, f"campaign.{to_status}", "campaign", campaign.id, note)
+    audit(db, actor_id, f"campaign.{to_status}", "campaign", campaign.id, note)
     campaign.status = to_status
 
 
 def transition(db: Session, campaign: Campaign, action: str, actor: User,
-               note: Optional[str] = None, version: Optional[str] = None) -> None:
+               note: Optional[str] = None, version: Optional[str] = None,
+               scheduled_for: Optional[datetime] = None) -> None:
     """Apply a workflow action. Raises CampaignError if it isn't allowed."""
     who, allowed, to_status = TRANSITIONS[action]
     if who == "admin" and not actor.is_admin:
@@ -178,6 +200,15 @@ def transition(db: Session, campaign: Campaign, action: str, actor: User,
         if not (note or "").strip():
             raise CampaignError("Describe what should change")
         campaign.change_request_note = note.strip()
+    elif action in ("start", "retry"):
+        if action == "retry" and not retry_pairs(db, campaign):
+            raise CampaignError("Nothing to retry: every action either succeeded or needs checking on the phone")
+        campaign.scheduled_for = scheduled_for
+        campaign.retry_only = action == "retry"
+        campaign.stop_requested = False
+        campaign.waiting_reason = None
+        if not note:
+            note = f"Starts {scheduled_for:%d %b %Y %H:%M}" if scheduled_for else "Starts now"
 
     _record(db, campaign, actor, to_status, (note or "").strip() or None)
     _notify(db, campaign, to_status)
@@ -218,6 +249,95 @@ def update_request(db: Session, campaign: Campaign, user: User, data) -> None:
     audit(db, user.id, "campaign.edit_request", "campaign", campaign.id)
 
 
+# ---------------- running ----------------
+
+def planned_pairs(campaign: Campaign) -> List[tuple]:
+    """(device_ip, action) for every action in the approved plan"""
+    plan = campaign.proposed_plan or {}
+    return [(d["device_ip"], a) for d in plan.get("devices", []) for a in plan.get("actions", [])]
+
+
+def latest_results(db: Session, campaign: Campaign) -> dict:
+    """Latest PostAction for each (device_ip, action) across all of the campaign's runs"""
+    rows = (db.query(PostAction).join(AutomationRun, PostAction.run_id == AutomationRun.id)
+            .filter(AutomationRun.campaign_id == campaign.id).order_by(PostAction.id).all())
+    latest = {}
+    for r in rows:
+        latest[(r.device.device_ip, r.action_type)] = r  # later rows win
+    return latest
+
+
+def retry_pairs(db: Session, campaign: Campaign) -> List[tuple]:
+    """Planned actions to run again: failed, skipped or never tried. 'unknown' is excluded on purpose,
+    so an action that may already have happened is never repeated automatically."""
+    latest = latest_results(db, campaign)
+    return [p for p in planned_pairs(campaign)
+            if p not in latest or latest[p].status in ("failed", "skipped")]
+
+
+def progress(db: Session, campaign: Campaign) -> Optional[dict]:
+    """Counts per action across all runs: done / failed / skipped / unknown / waiting / total"""
+    pairs = planned_pairs(campaign)
+    if not pairs or campaign.status not in RUN_STATUSES:
+        return None
+    latest = latest_results(db, campaign)
+    out = {}
+    for action in ("like", "comment", "share"):
+        mine = [p for p in pairs if p[1] == action]
+        if not mine:
+            continue
+        statuses = [latest[p].status if p in latest else "pending" for p in mine]
+        out[action] = {
+            "total": len(mine),
+            "done": statuses.count("success"),
+            "failed": statuses.count("failed"),
+            "skipped": statuses.count("skipped"),
+            "unknown": statuses.count("unknown"),
+            "running": statuses.count("processing"),
+            "waiting": statuses.count("pending"),
+        }
+    return out
+
+
+def outcome_status(db: Session, campaign: Campaign) -> str:
+    counts = progress(db, campaign) or {}
+    total = sum(c["total"] for c in counts.values())
+    done = sum(c["done"] for c in counts.values())
+    if total and done == total:
+        return S.COMPLETED
+    return S.PARTIAL if done else S.FAILED
+
+
+def progress_note(counts: Optional[dict]) -> str:
+    names = {"like": "likes", "comment": "comments", "share": "shares"}
+    return ", ".join(f"{c['done']}/{c['total']} {names[a]}" for a, c in (counts or {}).items()) or "nothing ran"
+
+
+def unschedule(db: Session, campaign: Campaign, admin: User) -> None:
+    if campaign.status != S.SCHEDULED:
+        raise CampaignError("Only a scheduled campaign can be unscheduled")
+    # back to where it was: approved if it never ran, otherwise the result so far
+    has_runs = db.query(AutomationRun.id).filter(AutomationRun.campaign_id == campaign.id).first()
+    back_to = outcome_status(db, campaign) if has_runs else S.USER_APPROVED
+    campaign.scheduled_for = None
+    campaign.retry_only = False
+    campaign.waiting_reason = None
+    _record(db, campaign, admin, back_to, "Unscheduled")
+
+
+def request_stop(db: Session, campaign: Campaign, admin: User) -> None:
+    if campaign.status != S.RUNNING:
+        raise CampaignError("Only a running campaign can be stopped")
+    campaign.stop_requested = True
+    audit(db, admin.id, "campaign.stop_requested", "campaign", campaign.id)
+
+
+def system_transition(db: Session, campaign: Campaign, to_status: str, note: Optional[str] = None) -> None:
+    """Status changes made by the worker"""
+    _record(db, campaign, None, to_status, note)
+    _notify(db, campaign, to_status)
+
+
 # ---------------- notifications ----------------
 
 def _admin_emails(db: Session) -> List[str]:
@@ -252,6 +372,16 @@ def _notify(db: Session, campaign: Campaign, status: str) -> None:
     elif status == S.REJECTED:
         send_email([owner.email], f"{prefix} Campaign request declined: {name}",
                    f"Hi {owner.name},\n\nYour campaign request was declined.\n\nReason: {campaign.reject_reason}\n\n{user_link}")
+    elif status == S.RUNNING and not campaign.retry_only:
+        send_email([owner.email], f"{prefix} Your campaign has started: {name}",
+                   f"Hi {owner.name},\n\nYour campaign is running now. Follow the progress here:\n{user_link}")
+    elif status in FINISHED:
+        result = progress_note(progress(db, campaign))
+        send_email([owner.email], f"{prefix} Campaign {STATUS_LABELS[status].lower()}: {name}",
+                   f"Hi {owner.name},\n\nYour campaign is {STATUS_LABELS[status].lower()}: {result}.\n\n{user_link}")
+        if status in (S.FAILED, S.INTERRUPTED):
+            send_email(_admin_emails(db), f"{prefix} Campaign {STATUS_LABELS[status].lower()}: {name}",
+                       f"{name} ({owner.email}) is {STATUS_LABELS[status].lower()}: {result}.\n\n{admin_link}")
 
 
 # ---------------- views ----------------
@@ -259,7 +389,9 @@ def _notify(db: Session, campaign: Campaign, status: str) -> None:
 def _timeline(campaign: Campaign, viewer: User, admin_view: bool) -> list:
     out = []
     for e in campaign.events:
-        if admin_view:
+        if e.actor_id is None and e.to_status in RUN_STATUSES - {S.SCHEDULED}:
+            by = "System"
+        elif admin_view:
             by = e.actor.name if e.actor else "Deleted user"
         else:
             by = "You" if e.actor_id == viewer.id else "Admin"
@@ -267,7 +399,15 @@ def _timeline(campaign: Campaign, viewer: User, admin_view: bool) -> list:
     return out
 
 
-def user_view(campaign: Campaign, viewer: User) -> dict:
+def user_progress(db: Session, campaign: Campaign) -> Optional[dict]:
+    """The owner only sees how many actions are done out of the total"""
+    counts = progress(db, campaign)
+    if counts is None:
+        return None
+    return {a: {"done": c["done"], "total": c["total"]} for a, c in counts.items()}
+
+
+def user_view(campaign: Campaign, viewer: User, db: Optional[Session] = None) -> dict:
     return {
         "id": campaign.id,
         "title": campaign.title,
@@ -287,6 +427,10 @@ def user_view(campaign: Campaign, viewer: User) -> dict:
         "can_edit": campaign.status in USER_EDITABLE,
         "can_cancel": campaign.status in TRANSITIONS["cancel"][1],
         "can_respond": campaign.status == S.PROPOSED,
+        "progress": user_progress(db, campaign) if db else None,
+        "scheduled_for": campaign.scheduled_for if campaign.status == S.SCHEDULED else None,
+        "started_at": campaign.started_at,
+        "finished_at": campaign.finished_at,
         "created_at": campaign.created_at,
         "updated_at": campaign.updated_at,
     }
@@ -297,7 +441,8 @@ def owner_payload(campaign: Campaign) -> Optional[dict]:
     return {"id": u.id, "name": u.name, "email": u.email} if u else None
 
 
-def admin_view(campaign: Campaign, viewer: User) -> dict:
+def admin_view(campaign: Campaign, viewer: User, db: Optional[Session] = None) -> dict:
+    plan_start = (campaign.proposed_plan or {}).get("start_at")
     return {
         "id": campaign.id,
         "user": owner_payload(campaign),
@@ -320,6 +465,18 @@ def admin_view(campaign: Campaign, viewer: User) -> dict:
         "can_plan": campaign.status in ADMIN_PLANNABLE,
         "can_propose": campaign.status in TRANSITIONS["propose"][1],
         "can_reject": campaign.status in TRANSITIONS["reject"][1],
+        "can_start": campaign.status in TRANSITIONS["start"][1],
+        "can_retry": campaign.status in TRANSITIONS["retry"][1] and bool(db and retry_pairs(db, campaign)),
+        "can_unschedule": campaign.status == S.SCHEDULED,
+        "can_stop": campaign.status == S.RUNNING and not campaign.stop_requested,
+        "planned_start": plan_start,
+        "scheduled_for": campaign.scheduled_for,
+        "waiting_reason": campaign.waiting_reason if campaign.status == S.SCHEDULED else None,
+        "stop_requested": campaign.stop_requested,
+        "retry_only": campaign.retry_only,
+        "progress": progress(db, campaign) if db else None,
+        "started_at": campaign.started_at,
+        "finished_at": campaign.finished_at,
         "proposed_at": campaign.proposed_at,
         "approved_at": campaign.approved_at,
         "created_at": campaign.created_at,

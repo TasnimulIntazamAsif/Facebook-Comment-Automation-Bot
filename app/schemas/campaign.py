@@ -97,6 +97,23 @@ class ProposalSummary(BaseModel):
     estimated_minutes: Optional[float] = None
 
 
+class ActionProgressUser(BaseModel):
+    done: int
+    total: int
+
+
+class ActionProgress(ActionProgressUser):
+    failed: int
+    skipped: int
+    unknown: int
+    running: int
+    waiting: int
+
+
+class StartRequest(BaseModel):
+    when: str = Field("now", pattern="^(now|planned)$", description="now, or at the plan's start time")
+
+
 class CampaignUserView(BaseModel):
     id: int
     title: Optional[str] = None
@@ -116,6 +133,10 @@ class CampaignUserView(BaseModel):
     can_edit: bool
     can_cancel: bool
     can_respond: bool  # approve / request changes
+    progress: Optional[Dict[str, ActionProgressUser]] = None
+    scheduled_for: Optional[datetime] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 
@@ -196,6 +217,18 @@ class CampaignAdminView(BaseModel):
     can_plan: bool
     can_propose: bool
     can_reject: bool
+    can_start: bool
+    can_retry: bool
+    can_unschedule: bool
+    can_stop: bool
+    planned_start: Optional[datetime] = None
+    scheduled_for: Optional[datetime] = None
+    waiting_reason: Optional[str] = None
+    stop_requested: bool = False
+    retry_only: bool = False
+    progress: Optional[Dict[str, ActionProgress]] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
     proposed_at: Optional[datetime] = None
     approved_at: Optional[datetime] = None
     created_at: datetime
@@ -218,3 +251,27 @@ class CampaignAdminList(BaseModel):
     campaigns: List[CampaignAdminListItem]
     counts: Dict[str, int]
     needs_attention: int
+    worker: Optional[dict] = None
+
+
+class ResultRow(BaseModel):
+    device_ip: str
+    action: str
+    status: str  # success, failed, skipped, unknown, processing, pending (not run yet)
+    error: Optional[str] = None
+    executed_at: Optional[datetime] = None
+    run_id: Optional[int] = None
+
+
+class RunSummary(BaseModel):
+    id: int
+    status: str
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    actions: int
+
+
+class CampaignResults(BaseModel):
+    rows: List[ResultRow]
+    runs: List[RunSummary]
+    busy_devices: Dict[str, dict]
