@@ -136,10 +136,18 @@ The phone list is in `config.json`. You can also manage it from the Automation p
 
 ## ▶️ Running
 
-You run **two processes**: the web server and the worker. Open two terminals:
+**There is no separate frontend server.** The backend (FastAPI) serves the HTML pages itself, so starting the web server starts both.
+
+| Part | Start command | Needed for |
+|---|---|---|
+| Backend + frontend | `python main.py` | The website and the API, on http://localhost:8000 |
+| Worker | `python worker.py` | Running campaigns on the phones |
+| CSS build (optional) | `npm run watch:css` | Only while changing the page design (run `npm install` once first) |
+
+You run **two processes**: the web server and the worker. Open two terminals in the project folder:
 
 ```powershell
-# terminal 1 - web server
+# terminal 1 - web server (backend + frontend)
 .venv\Scripts\Activate.ps1
 python main.py
 
@@ -149,6 +157,8 @@ python worker.py
 ```
 
 Without the worker, everything else works, but started campaigns wait. The campaign pages show a red warning when the worker isn't running. Only one worker can run at a time; a second one refuses to start. Stop it with `Ctrl + C`: running campaigns finish their current action and are marked *Interrupted*, so you can retry them later.
+
+Auto-reload is off: restart the web server and the worker after changing Python code.
 
 The server starts on **http://localhost:8000**. On the first start it creates the admin account from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. You can remove `ADMIN_PASSWORD` from `.env` after that.
 

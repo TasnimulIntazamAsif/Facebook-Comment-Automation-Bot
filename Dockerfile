@@ -25,10 +25,12 @@ COPY pages ./pages
 COPY static ./static
 COPY tools ./tools
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+# .android must exist and belong to app, or the adb_keys volume is created as root and adb can't save its key
 # config.json (the phone list) is mounted at runtime so edits from the UI survive rebuilds
 RUN chmod +x /usr/local/bin/entrypoint.sh \
     && echo '{"devices": []}' > /app/config.json \
-    && chown -R app:app /app
+    && chown -R app:app /app \
+    && install -d -o app -g app -m 700 /home/app/.android
 
 USER app
 EXPOSE 8000
