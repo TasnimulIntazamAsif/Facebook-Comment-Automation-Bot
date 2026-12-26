@@ -235,13 +235,18 @@ def test_illegal_transitions(env):
 def test_admin_list_counts_and_search(env):
     admin = env["make"]("admin@example.com", UserRole.ADMIN)
     alice, bob = env["make"]("alice@example.com"), env["make"]("bob@example.com")
+    # compare with what is already in the database (real campaigns may exist)
+    before = admin.get("/api/admin/campaigns").json()
+    count = lambda res, k: res["counts"].get(k, 0)
     c1 = new_request(alice).json()["id"]
     new_request(bob, title="Bob campaign")
     plan_and_propose(admin, c1)
     res = admin.get("/api/admin/campaigns").json()
-    assert res["counts"]["proposed"] == 1 and res["counts"]["submitted"] == 1 and res["counts"]["total"] == 2
-    assert res["needs_attention"] == 1
-    found = admin.get("/api/admin/campaigns?q=bob").json()["campaigns"]
+    assert count(res, "proposed") - count(before, "proposed") == 1
+    assert count(res, "submitted") - count(before, "submitted") == 1
+    assert count(res, "total") - count(before, "total") == 2
+    assert res["needs_attention"] - before["needs_attention"] == 1
+    found = admin.get("/api/admin/campaigns?q=bob@example.com").json()["campaigns"]
     assert [x["user"]["email"] for x in found] == ["bob@example.com"]
 
 
