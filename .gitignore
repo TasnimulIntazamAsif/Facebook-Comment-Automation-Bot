@@ -95,3 +95,6 @@ node_modules/
 
 # Database backups (contain all data)
 backups/
+
+# Zip of the Socket/ folder (may contain proxy credentials)
+Socket.zip
