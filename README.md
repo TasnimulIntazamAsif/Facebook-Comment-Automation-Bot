@@ -325,8 +325,24 @@ docker compose down                               # stop
 - **PostgreSQL installed on the same PC:** inside a container `localhost` is the container itself, so use `host.docker.internal` as the host in `DATABASE_URL`. PostgreSQL must accept connections from Docker.
 - Create an admin from the command line with `docker compose exec web python -m app.cli create-admin`.
 - `config.json` (the phone list) is mounted from the project folder, so edits from the UI are kept.
-- **First run:** the containers have their own adb key, so **each phone shows "Allow USB debugging?" once. Tap Allow** (tick "Always allow"). The key is kept in the `adb_keys` volume.
+- **First run:** the containers have their own adb key, so a phone may show "Allow USB debugging?" **on its own screen** the first time Docker connects to it. Tick "Always allow" and tap **Allow**. Phones that don't ask for permission connect straight away.
+- **The adb key is kept** in the `adb_keys` volume, so phones stay allowed after a rebuild or `docker compose down`. (`docker compose down -v` deletes the volume, and with it the key.)
 - The containers must be able to reach the phones' IP addresses (192.168.x.x). With Docker Desktop on Windows they can by default.
+
+**Connect all phones and check them** (PowerShell, from the project folder):
+
+```powershell
+(Get-Content config.json | ConvertFrom-Json).devices | ForEach-Object { docker compose exec -T worker adb connect $_ }
+docker compose exec -T worker adb devices
+```
+
+| Status | What to do |
+|---|---|
+| `device` | Ready |
+| `unauthorized` | Tap **Allow** on that phone's screen |
+| `offline` or not listed | Check the phone's Wi-Fi and that it is on, then connect again |
+
+**`adbkey: Permission denied` in `docker compose logs adb`?** The image was built before this was fixed, so adb can't save its key and phones can't be authorized. Update the code and run `docker compose up -d --build`.
 
 ### Database backups
 
