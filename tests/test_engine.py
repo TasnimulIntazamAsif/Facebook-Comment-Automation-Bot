@@ -105,3 +105,52 @@ def test_like_that_does_not_turn_blue_is_a_failure(monkeypatch):
     monkeypatch.setattr("app.automation.engine.time.sleep", lambda s: None)
     ok, msg = bot.like_post("dev", "url")
     assert not ok and "did not turn blue" in msg
+
+# ---- Like button partly hidden behind the comment box (seen on a 1440x2960 phone) ----
+
+GREY, PRESSED = "Like button. Double tap and hold to react.", "Like button, pressed. Double tap and hold to change reaction."
+CUT, FULL = (2462, 2503), (1258, 1412)
+
+
+def post_screen(desc, y):
+    def n(d, x1, x2, y1=y[0], y2=y[1]):
+        return {"text": "", "desc": d, "selected": False, "center": ((x1 + x2) // 2, (y1 + y2) // 2), "bounds": (x1, y1, x2, y2)}
+    return [n("", 0, 1440, 0, 2960), n(desc, 0, 201), n("Share button. Double tap to share the post.", 402, 603)]
+
+
+def like_bot(monkeypatch, screens, blue=False):
+    """screens: what each UI dump shows, the last one repeats"""
+    bot = EnhancedFacebookCommentBot()
+    log = {"taps": [], "swipes": 0}
+    screens = list(screens)
+    bot.dump_nodes = lambda d: screens.pop(0) if len(screens) > 1 else screens[0]
+    bot.find_action_bar = lambda d, u: bot.dump_nodes(d)
+    bot.like_is_active = lambda d, b: blue
+    bot.tap = lambda d, xy: log["taps"].append(xy)
+    bot.run_adb_command = lambda d, cmd: log.__setitem__("swipes", log["swipes"] + ("swipe" in cmd)) or ("", "", True)
+    monkeypatch.setattr("app.automation.engine.time.sleep", lambda s: None)
+    return bot, log
+
+
+def test_pressed_label_means_liked_even_when_the_icon_is_hidden(monkeypatch):
+    bot, log = like_bot(monkeypatch, [post_screen(PRESSED, CUT)])
+    assert bot.like_post("dev", "url") == (True, "Already liked")
+    assert log == {"taps": [], "swipes": 0}   # a tap here would have removed the like
+
+
+def test_hidden_button_is_scrolled_into_view_before_tapping(monkeypatch):
+    bot, log = like_bot(monkeypatch, [post_screen(GREY, CUT), post_screen(GREY, FULL), post_screen(PRESSED, FULL)])
+    assert bot.like_post("dev", "url") == (True, "")
+    assert log["swipes"] == 1 and log["taps"] == [(100, 1335)]
+
+
+def test_button_that_stays_hidden_is_not_tapped(monkeypatch):
+    bot, log = like_bot(monkeypatch, [post_screen(GREY, CUT)])
+    ok, msg = bot.like_post("dev", "url")
+    assert not ok and "partly hidden" in msg and log["taps"] == []
+
+
+def test_like_that_shows_late_is_a_success_with_one_tap(monkeypatch):
+    bot, log = like_bot(monkeypatch, [post_screen(GREY, FULL)] * 3 + [post_screen(PRESSED, FULL)])
+    assert bot.like_post("dev", "url") == (True, "")
+    assert len(log["taps"]) == 1

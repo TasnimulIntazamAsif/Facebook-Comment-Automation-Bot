@@ -28,6 +28,10 @@ SHELL_SPECIAL_CHARS = "\\\"'`$&|;<>()*~"
 FEED_MARKERS = ["what's on your mind", "create story", "home, tab"]
 # Share of strongly blue pixels in the Like icon above which the post counts as liked
 LIKED_BLUE_RATIO = 0.05
+# A Like button lower than this share of the screen width is partly hidden (a full one is about 0.1)
+MIN_BUTTON_HEIGHT = 0.06
+# How many times to look for the change after tapping Like
+LIKE_CHECKS = 4
 
 COMMENT_BOX_TEXTS = [
     "Write a comment", "Write a public comment", "Add a comment",
@@ -662,30 +666,72 @@ class EnhancedFacebookCommentBot:
                     return None
         return None
 
+    def post_like_button(self, nodes: List[Dict]) -> Optional[Dict]:
+        """The post's own Like button: the one on the same row as its Share button (not a comment's Like)"""
+        share = self.find_node(nodes, ["share button"])
+        row = [n for n in nodes if share and abs(n["center"][1] - share["center"][1]) < 60] or nodes
+        return self.find_node(row, ["like button", "liked button", "unlike"])
+
+    @staticmethod
+    def says_liked(like: Dict) -> bool:
+        """Newer Facebook versions say 'Like button, pressed' once liked. Older ones never say it,
+        so False only means the icon colour has to decide."""
+        desc = like["desc"].lower()
+        return like["selected"] or desc.startswith(("like button, pressed", "liked", "unlike"))
+
+    @staticmethod
+    def is_cut_off(like: Dict, nodes: List[Dict]) -> bool:
+        """Only a strip of the button shows (e.g. behind the comment box), so its colour can't be read"""
+        x1, y1, x2, y2 = like["bounds"]
+        return y2 - y1 < MIN_BUTTON_HEIGHT * max(n["bounds"][2] for n in nodes)
+
     def like_post(self, device: str, url: str) -> Tuple[bool, str]:
         nodes = self.find_action_bar(device, url)
-        if not nodes:
-            return False, "Like button not found"
-        # Prefer the Like button on the same row as the post's Share button (not a comment's Like)
-        share = self.find_node(nodes, ["share button"])
-        candidates = [n for n in nodes if share and abs(n["center"][1] - share["center"][1]) < 60] or nodes
-        like = self.find_node(candidates, ["like button", "liked button", "unlike"])
+        like = self.post_like_button(nodes or [])
         if not like:
             return False, "Like button not found"
-        desc = like["desc"].lower()
-        # Facebook's label is the same whether liked or not, so the icon colour decides (blue = liked)
-        active = self.like_is_active(device, like["bounds"])
-        if active or like["selected"] or "unlike" in desc or "liked" in desc:
+
+        # Bring the whole button into view: a second tap on a liked post would unlike it,
+        # so its state must be readable before tapping
+        for _ in range(3):
+            if self.says_liked(like) or not self.is_cut_off(like, nodes):
+                break
+            w, h = max(n["bounds"][2] for n in nodes), max(n["bounds"][3] for n in nodes)
+            start, end = (0.6, 0.4) if like["center"][1] > h / 2 else (0.4, 0.6)
+            self.run_adb_command(device, ["shell", "input", "swipe", str(w // 2), str(int(h * start)),
+                                          str(w // 2), str(int(h * end)), "500"])
+            time.sleep(2)
+            nodes = self.dump_nodes(device)
+            like = self.post_like_button(nodes)
+            if not like:
+                return False, "Like button not found after scrolling"
+
+        if self.says_liked(like) or self.like_is_active(device, like["bounds"]):
             logger.info(f"Post already liked on {device}")
             return True, "Already liked"
+        if self.is_cut_off(like, nodes):
+            return False, "Like button is partly hidden, so it was not tapped"
+
         # Single tap only - a second tap would unlike
         self.tap(device, like["center"])
-        time.sleep(2.5)
-        if active is not None:
-            after = self.find_node(self.dump_nodes(device), ["like button", "liked button", "unlike"])
-            if after and self.like_is_active(device, after["bounds"]) is False:
-                return False, "Tapped Like but it did not turn blue"
-        return True, ""
+        readable = False
+        for _ in range(LIKE_CHECKS):  # slow phones show the change late
+            time.sleep(2.5)
+            nodes = self.dump_nodes(device)
+            after = self.post_like_button(nodes)
+            if not after:
+                continue
+            if self.says_liked(after):
+                return True, ""
+            if self.is_cut_off(after, nodes):
+                continue
+            active = self.like_is_active(device, after["bounds"])
+            if active:
+                return True, ""
+            readable = readable or active is False
+        if readable:
+            return False, "Tapped Like but it did not turn blue"
+        return True, ""  # tapped, and nothing on screen says otherwise
 
     @staticmethod
     def is_feed(nodes: List[Dict]) -> bool:
