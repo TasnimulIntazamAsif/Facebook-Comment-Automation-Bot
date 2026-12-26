@@ -262,6 +262,8 @@ static/
   js/                Shared scripts: app.js (API + top bar), auth.js, theme.js
 tests/               Automated tests
 tools/ADBKeyboard.apk  Installed on phones for Bangla typing
+scripts/windows/     Start, auto-start, uninstall and backup scripts
+docker/              Container entrypoint (web / worker / adb)
 config.json          Phone list and default post URL
 main.py              Starts the web server
 worker.py            Starts the background worker (app/worker.py)
@@ -271,15 +273,71 @@ Older standalone scripts (`facebook_like_bot.py`, `fb_commnt_auto_earlier.py`, `
 
 ---
 
+## 🚢 Deployment
+
+Pick one way to run it on the server PC: **Windows with auto-start**, or **Docker**. Don't run both against the same phones at once.
+
+### Option A: Windows, starting automatically
+
+After the first-time setup above, register two scheduled tasks. They start the web server and the worker when you log in, and restart them within a minute if they crash:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\install-autostart.ps1
+# or start at boot, before anyone logs in (run PowerShell as Administrator):
+powershell -ExecutionPolicy Bypass -File scripts\windows\install-autostart.ps1 -AtStartup
+```
+
+Start them right away with `Start-ScheduledTask -TaskName 'FB Automation - Web'` (and `... - Worker`). Remove them with `scripts\windows\uninstall-autostart.ps1`. The scripts `start-web.ps1` and `start-worker.ps1` can also be run by hand.
+
+Phones on ADB over Wi-Fi are reconnected automatically (`adb connect`) the first time a run needs them, so a PC restart doesn't need manual `adb connect`.
+
+### Option B: Docker
+
+```powershell
+docker compose up -d --build                      # uses DATABASE_URL from .env
+docker compose --profile local-db up -d --build   # also runs PostgreSQL in a container
+docker compose logs -f web worker                 # watch the logs
+docker compose down                               # stop
+```
+
+- **Three containers from one image:** `web` (port `WEB_PORT`, default 8000), `worker`, and `adb`, a single adb server that web and worker share.
+- `web` applies database migrations when it starts; `worker` waits until `web` is healthy.
+- Settings come from `.env`; `ADB_PATH` is set by compose. With the local database, set `DATABASE_URL=postgresql://fb:<POSTGRES_PASSWORD>@db:5432/fb_automation`.
+- `config.json` (the phone list) is mounted from the project folder, so edits from the UI are kept.
+- **First run:** the containers have their own adb key, so **each phone shows "Allow USB debugging?" once. Tap Allow** (tick "Always allow"). The key is kept in the `adb_keys` volume.
+- The containers must be able to reach the phones' IP addresses (192.168.x.x). With Docker Desktop on Windows they can by default.
+
+### Database backups
+
+`scripts\windows\backup-db.ps1` saves the database in `DATABASE_URL` to `backups\` and keeps the newest 14. It needs `pg_dump`: install the **PostgreSQL command line tools** (from the PostgreSQL installer, "Command Line Tools" only), or pass its path with `-PgDump`. Schedule it daily with Task Scheduler. Restore with:
+
+```powershell
+pg_restore --clean --if-exists --dbname "<DATABASE_URL>" backups\fb_automation_<date>.dump
+```
+
+Backups contain every account and campaign; keep them private (the folder is in `.gitignore`).
+
+### Production checklist
+
+- [ ] `JWT_SECRET` is a long random string (the server refuses to start with a missing or short one). Changing it logs everyone out.
+- [ ] Served over **HTTPS** (e.g. behind IIS, Caddy or nginx), with `COOKIE_SECURE=true` and `APP_BASE_URL=https://your-domain`.
+- [ ] `CORS_ORIGINS` set to your own domain instead of `*`.
+- [ ] `API_DOCS=false` if the server is reachable from the internet.
+- [ ] `ADMIN_PASSWORD` removed from `.env` after the first admin exists.
+- [ ] SMTP set up, so password resets and notices are emailed.
+- [ ] The worker runs (the dashboard shows a red warning when it doesn't).
+- [ ] Auto-start or Docker `restart: unless-stopped` in place, and daily backups scheduled.
+- [ ] Phones: ADB over Wi-Fi on, Facebook logged in, Bangla keyboard installed where Bangla comments are used.
+
 ## 🔒 Security notes
 
 - Never commit `.env`. It holds the database password, `JWT_SECRET`, SMTP password and admin password, and it is already in `.gitignore`.
-- Set a strong `JWT_SECRET`. Changing it logs everyone out.
-- On a public server, use HTTPS, set `COOKIE_SECURE=true` and set `CORS_ORIGINS` to your own domain.
+- Every page and API checks the user's role on the server. `tests/test_security.py` checks every route automatically: a new route that isn't marked public, user-only or admin-only makes the tests fail.
+- Users only ever see their own campaigns and notifications; asking for someone else's returns 404, so ids can't be probed.
+- Pages are sent with security headers (Content-Security-Policy, no framing, nosniff). Login cookies are httpOnly and SameSite=Lax; passwords are stored as argon2 hashes.
 
 ## ⚠️ Known limitations
 
 - The **Automation page** still runs one batch at a time, inside the web server. Restarting the server cuts that batch off; its phones are freed automatically about 2 minutes later. Campaigns are not affected, since they run in the worker.
 - One worker per installation (it runs campaigns in parallel threads).
-- **Docker files are out of date.** `Dockerfile` and `docker-compose.yml` still point to old scripts and won't start the web app yet. Run it locally as described above.
 - Automating many Facebook accounts is against Facebook's terms and can get accounts restricted or banned.

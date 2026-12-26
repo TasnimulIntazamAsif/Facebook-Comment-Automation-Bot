@@ -34,6 +34,12 @@ def home_for(user: User) -> str:
     return "/admin/dashboard" if user.is_admin else "/app"
 
 
+@router.get("/favicon.ico")
+def favicon():
+    return FileResponse(BASE_DIR / "static" / "favicon.svg", media_type="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
 @router.get("/")
 def root(user: Optional[User] = Depends(get_optional_user)):
     return RedirectResponse(home_for(user) if user else "/login", status_code=303)

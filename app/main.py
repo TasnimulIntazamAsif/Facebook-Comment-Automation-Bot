@@ -45,6 +45,11 @@ logger = logging.getLogger(__name__)
 
 # Schema is managed by Alembic: run `alembic upgrade head` before starting
 
+# Anyone who knows the JWT secret can log in as any user, so never run with a weak one
+if settings.jwt_secret_problem:
+    raise RuntimeError(f"{settings.jwt_secret_problem}. Generate one with: "
+                       "python -c \"import secrets; print(secrets.token_urlsafe(48))\" and put it in .env")
+
 # Initialize bot instance
 bot = None
 
@@ -89,6 +94,9 @@ Multi-user Facebook like / comment / share automation.
 """,
     version="4.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if settings.api_docs else None,
+    redoc_url="/redoc" if settings.api_docs else None,
+    openapi_url="/openapi.json" if settings.api_docs else None,
     contact={"name": "iBOS Limited"},
     license_info={"name": "Proprietary"},
 )
@@ -97,6 +105,37 @@ Multi-user Facebook like / comment / share automation.
 # CORS_ORIGINS env: "*" (any origin) or comma-separated origins, e.g. "http://localhost:3000,https://myapp.example.com"
 _cors_origins = settings.cors_origin_list
 _cors_credentials = _cors_origins != ["*"]  # credentials not allowed with wildcard origin (browser spec)
+
+# Pages are plain HTML with inline scripts; external code is limited to Google Fonts and Google Sign-In
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' https://accounts.google.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: https:",
+    "connect-src 'self' https://accounts.google.com",
+    "frame-src https://accounts.google.com",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+])
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if settings.cookie_secure:
+        h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    # Swagger UI loads its own scripts from a CDN, so the strict policy is for our pages only
+    if h.get("content-type", "").startswith("text/html") and not request.url.path.startswith(("/docs", "/redoc")):
+        h.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    return response
+
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)

@@ -1,0 +1,22 @@
+# Keep the image small and secrets out of it
+.git
+.gitignore
+.venv
+venv
+node_modules
+__pycache__
+*.pyc
+.idea
+.vscode
+.pytest_cache
+.env
+.env.*
+!.env.example
+logs
+Socket
+Socket.zip
+tests
+*.log
+facebook_comments_log.json
+facebook_likes_log.json
+config.json

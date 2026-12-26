@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     refresh_token_days: int = 14
     cookie_secure: bool = False  # set true when served over HTTPS
     google_client_id: Optional[str] = None
+    api_docs: bool = True  # /docs, /redoc and /openapi.json; set false on a public server
 
     # First admin (created on startup if no admin exists)
     admin_email: Optional[str] = None
@@ -52,6 +53,15 @@ class Settings(BaseSettings):
     comment_delay_min: int = 30
     comment_delay_max: int = 60
     page_load_timeout: int = 15
+
+    @property
+    def jwt_secret_problem(self) -> str:
+        """Why JWT_SECRET is unsafe, or '' if it is fine"""
+        if not self.jwt_secret or self.jwt_secret == "change-me":
+            return "JWT_SECRET is not set"
+        if len(self.jwt_secret) < 32:
+            return "JWT_SECRET is too short (use at least 32 characters)"
+        return ""
 
     @property
     def cors_origin_list(self) -> List[str]:

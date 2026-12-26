@@ -1,47 +1,74 @@
-# docker-compose.yml
-version: '3.11'
+# Facebook Automation: web app, background worker and a shared adb server.
+#
+#   docker compose up -d --build                      # uses DATABASE_URL from .env
+#   docker compose --profile local-db up -d --build   # also runs PostgreSQL in Docker
+#
+# Settings come from .env (see .env.example). ADB_PATH is overridden here.
+
+x-app: &app
+  build: .
+  image: fb-automation:latest
+  env_file: .env
+  environment:
+    ADB_PATH: adb
+    # web and worker use the one adb server in the "adb" service
+    ADB_SERVER_SOCKET: tcp:adb:5037
+  restart: unless-stopped
 
 services:
-  postgres:
-    image: postgres:15-alpine
-    container_name: facebook_automation_db
-    environment:
-      POSTGRES_USER: facebook_user
-      POSTGRES_PASSWORD: facebook_pass
-      POSTGRES_DB: facebook_automation
-    ports:
-      - "5432:5432"
+  adb:
+    <<: *app
+    command: ["adb"]
+    environment: {}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    networks:
-      - automation_network
+      # adb's key: phones remember it after you tap "Allow" once
+      - adb_keys:/home/app/.android
+
+  web:
+    <<: *app
+    command: ["web"]
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    volumes:
+      - ./config.json:/app/config.json
+    depends_on:
+      - adb
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U facebook_user"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    volumes:
+      - ./config.json:/app/config.json:ro
+    depends_on:
+      adb:
+        condition: service_started
+      web:
+        condition: service_healthy   # waits until web has applied the migrations
+
+  # Optional local database: docker compose --profile local-db up -d
+  # then set DATABASE_URL=postgresql://fb:fb@db:5432/fb_automation in .env
+  db:
+    image: postgres:16-alpine
+    profiles: ["local-db"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fb}
+      POSTGRES_DB: ${POSTGRES_DB:-fb_automation}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fb}"]
       interval: 10s
       timeout: 5s
       retries: 5
-
-  app:
-    build: .
-    container_name: facebook_automation_app
-    environment:
-      DATABASE_URL: ${DATABASE_URL}
-      ADB_PATH: /usr/bin/adb
-    ports:
-      - "8000:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    volumes:
-      - ./logs:/app/logs
-      - ./data:/app/data
-    networks:
-      - automation_network
     restart: unless-stopped
 
-networks:
-  automation_network:
-    driver: bridge
-
 volumes:
-  postgres_data:
+  adb_keys:
+  pg_data:

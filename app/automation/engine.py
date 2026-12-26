@@ -85,12 +85,30 @@ class EnhancedFacebookCommentBot:
                 session.close()
 
     def check_device_ready(self, device_ip: str) -> bool:
-        """Check if device is ready"""
+        """Check if device is ready. Network devices (ip:port) are reconnected once if needed,
+        e.g. after a PC restart or in a fresh Docker container."""
         try:
             stdout, _, success = self.run_adb_command(device_ip, ["shell", "echo", "ready"])
-            return success and "ready" in stdout
+            if success and "ready" in stdout:
+                return True
+            if ":" in device_ip and self.connect_device(device_ip):
+                stdout, _, success = self.run_adb_command(device_ip, ["shell", "echo", "ready"])
+                return success and "ready" in stdout
+            return False
         except Exception as e:
             logger.error(f"Device {device_ip} not ready: {e}")
+            return False
+
+    def connect_device(self, device_ip: str) -> bool:
+        """`adb connect ip:port` for a phone using ADB over Wi-Fi"""
+        try:
+            result = subprocess.run([self.adb_path, "connect", device_ip], capture_output=True, timeout=20)
+            out = (result.stdout + result.stderr).decode("utf-8", errors="ignore").lower()
+            ok = "connected to" in out and "unable" not in out and "failed" not in out
+            logger.info(f"adb connect {device_ip}: {'ok' if ok else out.strip()}")
+            return ok
+        except Exception as e:
+            logger.warning(f"adb connect {device_ip} failed: {e}")
             return False
 
     def get_ui_coordinates(self, device: str, target_text: str) -> Optional[Tuple[int, int]]:
