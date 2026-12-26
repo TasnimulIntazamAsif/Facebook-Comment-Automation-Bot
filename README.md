@@ -14,6 +14,11 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 - The user sees the plan as counts, the exact comment texts and the timing (**never phone details**), then **approves** it or **asks for changes**. They can cancel until they approve.
 - If the admin changes the plan after approval, the user has to approve again. Every step is kept in a timeline, and the other side gets an email.
 
+**AI comment rephrasing**
+- On **🔑 AI settings** the admin picks a provider (OpenAI, Google Gemini, DeepSeek or any OpenAI-compatible API), enters an API key and model, and presses **Test**. Users never see this page.
+- In the plan builder, **🤖 Rephrase with AI** turns the user's sample comments into one different comment per selected phone, in the same language (Bangla stays Bangla), with an optional style note. **↻** on a row rewrites just that comment. The admin can still edit everything before sending the proposal, and the user previews the final comments.
+- The key is stored encrypted in the database (derived from `JWT_SECRET`), used only by the server and never shown again: the page shows a hint like `sk-…abcd`. Only the sample comments are sent to the AI service.
+
 **Dashboard, notifications and audit log**
 - **📊 Dashboard** (admin home): campaigns needing attention, running and scheduled campaigns with live progress, accounts waiting, actions done today, phones online and busy, a 7-day chart of successful likes/comments/shares (with a table view), the top failure reasons and recent activity. A red warning shows when the worker isn't running.
 - **🔔 Notifications:** a bell in the top bar for everyone. It shows the same events as the emails (new request, plan ready, approved, started, finished ...), with an unread count, links to the page and "Mark all read".
