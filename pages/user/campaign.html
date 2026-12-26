@@ -33,10 +33,12 @@
       <div class="flex gap-2">
         <a id="editBtn" class="btn btn-secondary btn-sm hidden">✏️ Edit request</a>
         <button id="cancelBtn" class="btn btn-ghost btn-sm hidden text-rose-600 dark:text-rose-400" onclick="cancelCampaign()">Cancel request</button>
+        <button id="deleteBtn" class="btn btn-ghost btn-sm hidden text-rose-600 dark:text-rose-400" onclick="deleteCampaign()">🗑️ Delete</button>
       </div>
     </div>
 
     <div id="banner" class="mb-5 rounded-2xl border p-4 text-sm"></div>
+    <div id="latestMessage" class="mb-5 hidden rounded-xl bg-brand-50 p-3.5 text-sm text-slate-700 dark:bg-brand-500/10 dark:text-slate-200"></div>
 
     <div class="grid gap-5 lg:grid-cols-3">
       <div class="space-y-5 lg:col-span-2">
@@ -128,7 +130,7 @@ const BANNERS = {
 };
 // Owner wording for the timeline (the rest comes from EVENT_TEXT in app.js)
 const OWNER_EVENT_TEXT = {...EVENT_TEXT, submitted: 'Request sent', rejected: 'Request declined',
-                          interrupted: 'Paused', failed: "Couldn't complete"};
+                          interrupted: 'Paused', failed: "Couldn't complete", message: '✉️ Message from the admin'};
 const LIVE = ['scheduled', 'running'];
 let pollTimer = null;
 
@@ -151,6 +153,9 @@ function render() {
   $('editBtn').href = `/app/campaigns/${c.id}/edit`;
   $('editBtn').classList.toggle('hidden', !c.can_edit);
   $('cancelBtn').classList.toggle('hidden', !c.can_cancel);
+  $('deleteBtn').classList.toggle('hidden', !c.can_delete);
+  $('latestMessage').classList.toggle('hidden', !c.latest_message);
+  $('latestMessage').innerHTML = c.latest_message ? `<div class="mb-1 text-xs font-semibold uppercase tracking-wide muted">✉️ Message from the admin · ${timeAgo(c.latest_message.at)}</div><div class="whitespace-pre-line">${escapeHtml(c.latest_message.text)}</div>` : '';
 
   const [cls, text] = BANNERS[c.status] || ['', c.status];
   let banner = text;
@@ -250,6 +255,14 @@ async function cancelCampaign() {
     render();
     toast('Request cancelled');
   } catch (e) { toast('❌ ' + e.message); }
+}
+
+async function deleteCampaign() {
+  if (!confirm('Delete this campaign? This cannot be undone.')) return;
+  try {
+    await api(`/api/campaigns/${id}`, {method: 'DELETE'});
+    location.href = '/app?deleted=1';
+  } catch (e) { toast('❌ ' + e.message); load(); }
 }
 
 async function load() {

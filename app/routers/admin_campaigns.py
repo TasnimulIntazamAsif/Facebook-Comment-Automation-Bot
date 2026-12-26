@@ -11,7 +11,8 @@ from datetime import datetime
 
 from app.models import AutomationRun, Campaign, CampaignStatus, PostAction, User
 from app.schemas.campaign import (
-    CampaignAdminList, CampaignAdminView, CampaignPlan, CampaignResults, ProposeRequest, RejectRequest, StartRequest,
+    CampaignAdminList, CampaignAdminView, CampaignPlan, CampaignResults, MessageRequest, ProposeRequest, RejectRequest,
+    RetryOptions, RetryRequest, StartRequest,
 )
 from app.services import campaigns as svc
 from app.services.runs import busy_devices
@@ -96,6 +97,15 @@ def reject(campaign_id: int, payload: RejectRequest, admin: User = Depends(requi
     return svc.admin_view(campaign, admin, db)
 
 
+@router.post("/{campaign_id}/message", response_model=CampaignAdminView)
+def message(campaign_id: int, payload: MessageRequest, admin: User = Depends(require_admin),
+            db: Session = Depends(get_db)):
+    """Tell the owner something about this campaign, e.g. why it couldn't be done"""
+    campaign = get_or_404(db, campaign_id)
+    run(db, svc.send_message, db, campaign, admin, payload.message)
+    return svc.admin_view(campaign, admin, db)
+
+
 # ---------------- running ----------------
 
 @router.post("/{campaign_id}/start", response_model=CampaignAdminView)
@@ -107,11 +117,19 @@ def start(campaign_id: int, payload: StartRequest, admin: User = Depends(require
 
 
 @router.post("/{campaign_id}/retry", response_model=CampaignAdminView)
-def retry(campaign_id: int, payload: StartRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """Run the failed and skipped actions again (never the ones that may already have happened)"""
+def retry(campaign_id: int, payload: RetryRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Run the failed and skipped actions again, on the same or other devices
+    (never the ones that may already have happened)"""
     campaign = get_or_404(db, campaign_id)
-    run(db, svc.transition, db, campaign, "retry", admin, scheduled_for=_when(campaign, payload.when))
+    run(db, svc.transition, db, campaign, "retry", admin, scheduled_for=_when(campaign, payload.when),
+        devices=payload.devices)
     return svc.admin_view(campaign, admin, db)
+
+
+@router.get("/{campaign_id}/retry-options", response_model=RetryOptions)
+def retry_options(campaign_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """What is left to do, and which devices can do it"""
+    return svc.retry_options(db, get_or_404(db, campaign_id))
 
 
 @router.post("/{campaign_id}/unschedule", response_model=CampaignAdminView)

@@ -114,6 +114,20 @@ class StartRequest(BaseModel):
     when: str = Field("now", pattern="^(now|planned)$", description="now, or at the plan's start time")
 
 
+class RetryRequest(StartRequest):
+    devices: Optional[List[str]] = Field(None, max_length=500,
+                                         description="Devices to retry on, one per failed device. Empty = the same devices")
+
+
+class MessageRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+
+
+class LatestMessage(BaseModel):
+    text: str
+    at: datetime
+
+
 class CampaignUserView(BaseModel):
     id: int
     title: Optional[str] = None
@@ -133,6 +147,8 @@ class CampaignUserView(BaseModel):
     can_edit: bool
     can_cancel: bool
     can_respond: bool  # approve / request changes
+    can_delete: bool
+    latest_message: Optional[LatestMessage] = None  # from the admin, until the campaign moves on
     progress: Optional[Dict[str, ActionProgressUser]] = None
     scheduled_for: Optional[datetime] = None
     started_at: Optional[datetime] = None
@@ -142,6 +158,7 @@ class CampaignUserView(BaseModel):
 
 
 class CampaignUserListItem(BaseModel):
+    can_delete: bool
     id: int
     title: Optional[str] = None
     post_url: str
@@ -156,6 +173,8 @@ class CampaignUserListItem(BaseModel):
 class PlanDevice(BaseModel):
     device_ip: str = Field(..., min_length=3, max_length=50)
     comment: Optional[str] = Field(None, max_length=1000)
+    # Only set when a retry moved some actions to another device; None = every action in the plan
+    actions: Optional[List[ActionType]] = None
 
 
 class CampaignPlan(BaseModel):
@@ -269,6 +288,24 @@ class RunSummary(BaseModel):
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
     actions: int
+
+
+class RetryJob(BaseModel):
+    """What one device still has to do"""
+    device_ip: str
+    actions: List[str]
+    comment: Optional[str] = None
+    error: Optional[str] = None
+
+
+class RetryDevice(BaseModel):
+    device_ip: str
+    available: bool  # False: it already did these actions on this post
+
+
+class RetryOptions(BaseModel):
+    jobs: List[RetryJob]
+    devices: List[RetryDevice]
 
 
 class CampaignResults(BaseModel):

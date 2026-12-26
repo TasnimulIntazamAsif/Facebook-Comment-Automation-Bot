@@ -30,6 +30,7 @@
         <div class="mt-1 text-sm muted" id="owner"></div>
         <a id="postLink" class="mt-0.5 block truncate text-sm" target="_blank" rel="noopener noreferrer"></a>
       </div>
+      <button class="btn btn-secondary btn-sm" onclick="openMessage()">✉️ Message user</button>
     </div>
 
     <div id="banner" class="mb-5 hidden rounded-2xl border p-4 text-sm"></div>
@@ -205,6 +206,49 @@
   </div>
 </main>
 
+<!-- Retry: pick the devices -->
+<div class="modal-bg" id="retryModal">
+  <div class="card w-full max-w-2xl shadow-2xl">
+    <div class="mb-1 flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Retry failed & skipped</h2>
+      <button class="btn btn-ghost btn-icon" onclick="$('retryModal').classList.remove('show')" aria-label="Close">✕</button>
+    </div>
+    <p class="mb-4 text-sm muted" id="retryHelp"></p>
+    <div class="alert" id="retryAlert"></div>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <span class="text-sm font-semibold text-slate-800 dark:text-slate-200" id="retryCount"></span>
+      <div class="flex flex-wrap gap-1.5">
+        <button class="btn btn-secondary btn-sm" onclick="pickRetry('same')">Same devices</button>
+        <button class="btn btn-secondary btn-sm" onclick="pickRetry('other')">Other online devices</button>
+        <button class="btn btn-secondary btn-sm" onclick="pickRetry('none')">Clear</button>
+      </div>
+    </div>
+    <div class="-mx-5 max-h-96 overflow-auto border-y border-slate-200 dark:border-slate-800">
+      <table class="table">
+        <thead class="sticky top-0 z-10 bg-white dark:bg-slate-900">
+          <tr><th class="w-10 !pl-5"></th><th class="min-w-40">Device</th><th class="w-24">ADB</th><th class="!pr-5">Notes</th></tr>
+        </thead>
+        <tbody id="retryRows"></tbody>
+      </table>
+    </div>
+    <button class="btn btn-primary mt-4 w-full" id="retryBtn" onclick="retryRun()">↻ Retry now</button>
+  </div>
+</div>
+
+<!-- Message -->
+<div class="modal-bg" id="messageModal">
+  <div class="card w-full max-w-md shadow-2xl">
+    <div class="mb-1 flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Message the user</h2>
+      <button class="btn btn-ghost btn-icon" onclick="$('messageModal').classList.remove('show')" aria-label="Close">✕</button>
+    </div>
+    <p class="mb-4 text-sm muted">They see it on the campaign page and get a notification and an email.</p>
+    <div class="alert" id="messageAlert"></div>
+    <textarea class="input min-h-28" id="messageText" maxlength="2000" placeholder="e.g. We couldn't finish this campaign because the post isn't public. Please make it public and send a new request."></textarea>
+    <button class="btn btn-primary mt-4 w-full" id="messageBtn" onclick="sendMessage()">✉️ Send</button>
+  </div>
+</div>
+
 <!-- Reject -->
 <div class="modal-bg" id="rejectModal">
   <div class="card w-full max-w-md shadow-2xl">
@@ -355,9 +399,13 @@ async function rephraseAll() {
     const res = await api('/api/admin/ai/rephrase', {json: {
       comments: sources, count: targets.length, instructions: $('aiNote').value.trim() || null,
     }});
-    targets.forEach((d, k) => { d.comment = res.comments[k]; });
+    // never the same comment twice: devices without a new one are left empty
+    targets.forEach((d, k) => { d.comment = res.comments[k] || ''; });
     renderDevices();
-    $('aiStatus').textContent = `✅ ${targets.length} comment${targets.length > 1 ? 's' : ''} written. Check them before sending.`;
+    const got = res.comments.length, missing = targets.length - got;
+    $('aiStatus').textContent = missing > 0
+      ? `⚠️ The AI wrote only ${got} different comments. ${missing} device${missing > 1 ? 's have' : ' has'} none yet: press ↻ on ${missing > 1 ? 'those rows' : 'that row'} or write ${missing > 1 ? 'them' : 'it'} yourself.`
+      : `✅ ${got} different comment${got > 1 ? 's' : ''} written, one per device. Check them before sending.`;
   } catch (e) { aiFailed(e); }
   btn.textContent = '🤖 Rephrase with AI';
   syncTiles();
@@ -370,6 +418,7 @@ async function rephraseOne(i) {
   try {
     const res = await api('/api/admin/ai/rephrase', {json: {
       comments: source, count: 1, instructions: $('aiNote').value.trim() || null,
+      avoid: devices.filter(x => x !== d && x.selected && (x.comment || '').trim()).map(x => x.comment.trim()),
     }});
     d.comment = res.comments[0];
     d.selected = true;
@@ -504,7 +553,7 @@ function renderRun() {
   }
   if (c.can_unschedule) buttons += btn('Unschedule', 'unscheduleRun()', 'btn-secondary');
   if (c.can_stop) buttons += btn('⏹ Stop', 'stopRun()', 'btn-danger');
-  if (c.can_retry) buttons += btn('↻ Retry failed & skipped', 'retryRun()', 'btn-primary');
+  if (c.can_retry) buttons += btn('↻ Retry failed & skipped', 'openRetry()', 'btn-primary');
   $('runButtons').innerHTML = buttons;
 
   const needsWorker = ['user_approved', 'scheduled', 'running'].includes(c.status);
@@ -522,6 +571,7 @@ function renderRun() {
   if (c.status === 'running') info = `🏃 Running since ${fmtDate(c.started_at)}.` + (c.stop_requested ? ' <b>Stopping after the current action…</b>' : '');
   if (['completed', 'partial', 'failed', 'stopped', 'interrupted'].includes(c.status) && c.finished_at)
     info = `${EVENT_TEXT[c.status]} ${fmtDate(c.finished_at)}.`;
+  if (c.can_retry) info += ' Retry on the same or other devices. If it can\'t be done, use <b>Message user</b> to tell the user why.';
   $('runInfo').innerHTML = info;
   $('runProgress').innerHTML = c.progress ? progressBars(c.progress, true) : '';
 }
@@ -583,10 +633,103 @@ function startRun(when) {
   if (when === 'now' && !confirm('Start this campaign now on the planned devices?')) return;
   runAction('start', {when}, when === 'now' ? '▶️ Starting…' : '⏰ Scheduled');
 }
-function retryRun() {
-  if (!confirm('Run the failed and skipped actions again? Actions marked Unknown are not repeated.')) return;
-  runAction('retry', {when: 'now'}, '↻ Retry scheduled');
+
+// ---------- retry on the same or other devices ----------
+
+let retryOpt = null;          // {jobs, devices}
+let retrySel = new Set();
+
+async function openRetry() {
+  hideAlert('retryAlert');
+  try {
+    const [opt, adb, locks] = await Promise.all([
+      api(`/api/admin/campaigns/${id}/retry-options`),
+      api('/api/admin/adb/devices').catch(() => null),
+      api('/api/admin/device-locks').catch(() => busy),
+    ]);
+    retryOpt = opt;
+    busy = locks;
+    if (adb) online = new Set((adb.devices || []).filter(d => d.state === 'online').map(d => d.serial));
+    // start with the devices that failed, except the ones that are offline
+    retrySel = new Set(opt.jobs.map(j => j.device_ip).filter(ip => !adb || online.has(ip)));
+  } catch (e) { return toast('❌ ' + e.message); }
+  const n = retryOpt.jobs.length;
+  $('retryHelp').textContent = `${n} device${n === 1 ? ' has' : 's have'} unfinished actions. Tick ${n} device${n === 1 ? '' : 's'}: a new device takes over the unfinished actions and comment of one you untick. Actions marked Unknown are not repeated.`;
+  renderRetry();
+  $('retryModal').classList.add('show');
 }
+
+function toggleRetry(i, on) {
+  const ip = retryOpt.devices[i].device_ip;
+  if (on) retrySel.add(ip); else retrySel.delete(ip);
+  renderRetry();
+}
+
+function pickRetry(mode) {
+  const own = retryOpt.jobs.map(j => j.device_ip);
+  retrySel = new Set(mode === 'same' ? own : mode === 'other'
+    ? retryOpt.devices.filter(d => d.available && !own.includes(d.device_ip) && online.has(d.device_ip) && !busy[d.device_ip])
+        .slice(0, own.length).map(d => d.device_ip)
+    : []);
+  if (mode === 'other' && retrySel.size < own.length) toast(`Only ${retrySel.size} other device${retrySel.size === 1 ? ' is' : 's are'} online and free`);
+  renderRetry();
+}
+
+function renderRetry() {
+  const jobs = Object.fromEntries(retryOpt.jobs.map(j => [j.device_ip, j]));
+  const need = retryOpt.jobs.length;
+  $('retryRows').innerHTML = retryOpt.devices.map((d, i) => {
+    const ip = d.device_ip, job = jobs[ip], on = online.has(ip);
+    const note = job
+      ? `<div class="flex flex-wrap gap-1">${actionChips(job.actions)}</div>${job.error ? `<div class="mt-1 text-xs text-rose-600 dark:text-rose-400">${escapeHtml(job.error)}</div>` : ''}`
+      : d.available ? '' : '<span class="text-xs muted">Already done on this post</span>';
+    return `<tr class="${d.available ? '' : 'opacity-50'}">
+      <td class="!pl-5"><input class="checkbox" type="checkbox" aria-label="${escapeHtml(ip)}" ${retrySel.has(ip) ? 'checked' : ''} ${d.available ? '' : 'disabled'} onchange="toggleRetry(${i}, this.checked)"></td>
+      <td class="font-mono text-xs">${escapeHtml(ip)}</td>
+      <td class="whitespace-nowrap"><span class="dot ${on ? 'on' : 'off'}"></span><span class="${on ? 'status-online' : 'status-offline'}">${on ? 'online' : 'offline'}</span>
+        ${busy[ip] ? `<div class="text-xs font-medium text-amber-600 dark:text-amber-400" title="Busy until that run ends">busy · ${escapeHtml(busy[ip].label)}</div>` : ''}</td>
+      <td class="!pr-5">${note}</td></tr>`;
+  }).join('');
+  $('retryCount').textContent = `${retrySel.size} of ${need} selected`;
+  $('retryBtn').disabled = retrySel.size !== need;
+}
+
+async function retryRun() {
+  $('retryBtn').disabled = true;
+  try {
+    c = await api(`/api/admin/campaigns/${id}/retry`, {json: {when: 'now', devices: [...retrySel]}});
+    $('retryModal').classList.remove('show');
+    render();
+    toast('↻ Retry scheduled');
+    refresh();
+  } catch (e) {
+    showAlert('retryAlert', e.message);
+    $('retryBtn').disabled = false;
+  }
+}
+
+// ---------- message to the user ----------
+
+function openMessage() {
+  hideAlert('messageAlert');
+  $('messageModal').classList.add('show');
+  $('messageText').focus();
+}
+
+async function sendMessage() {
+  const message = $('messageText').value.trim();
+  if (!message) return showAlert('messageAlert', 'Write a message');
+  $('messageBtn').disabled = true;
+  try {
+    c = await api(`/api/admin/campaigns/${id}/message`, {json: {message}});
+    $('messageText').value = '';
+    $('messageModal').classList.remove('show');
+    render();
+    toast('✉️ Message sent');
+  } catch (e) { showAlert('messageAlert', e.message); }
+  $('messageBtn').disabled = false;
+}
+
 function unscheduleRun() { runAction('unschedule', null, 'Unscheduled'); }
 function stopRun() {
   if (!confirm('Stop this campaign? The action that is running now finishes first.')) return;

@@ -18,7 +18,12 @@ Running (admin starts it, the worker runs it):
           └────unschedule───────┘                  stop │                    │
                                                         ▼              retry │ (failed + skipped only)
                                                      stopped ─────▶ scheduled ◀┘
+
+A retry can move the remaining actions to other devices (reassign_devices).
+The admin can message the owner at any time (send_message), and the owner can
+delete a campaign unless it is scheduled or running (delete_campaign).
 """
+import copy
 import logging
 from datetime import datetime
 from typing import List, Optional
@@ -26,7 +31,9 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import AutomationRun, Campaign, CampaignEvent, CampaignStatus as S, PostAction, User, UserRole, UserStatus
+from app.models import (
+    AutomationRun, Campaign, CampaignEvent, CampaignStatus as S, Notification, PostAction, User, UserRole, UserStatus,
+)
 from app.schemas.campaign import CampaignPlan
 from app.services.audit import audit
 from app.services.devices import configured_devices
@@ -67,6 +74,14 @@ USER_EDITABLE = {S.SUBMITTED, S.CHANGES_REQUESTED}
 ADMIN_PLANNABLE = {S.SUBMITTED, S.CHANGES_REQUESTED, S.PROPOSED, S.USER_APPROVED}
 # Statuses the admin should look at
 NEEDS_ADMIN = {S.SUBMITTED, S.CHANGES_REQUESTED, S.USER_APPROVED, S.INTERRUPTED}
+
+# The owner can't delete a campaign the worker has, or is about to pick up
+NOT_DELETABLE = {S.SCHEDULED, S.RUNNING}
+# Deleting one of these is news to the admins (the others are over)
+TELL_ADMINS_IF_DELETED = {S.SUBMITTED, S.PROPOSED, S.CHANGES_REQUESTED, S.USER_APPROVED,
+                          S.PARTIAL, S.FAILED, S.STOPPED, S.INTERRUPTED}
+# Timeline entry for an admin message (not a campaign status)
+MESSAGE_EVENT = "message"
 
 # Rough timings used for the user's duration estimate
 SECONDS_TO_OPEN_POST = 30
@@ -123,6 +138,7 @@ def summarize(plan_json: Optional[dict]) -> Optional[dict]:
     plan = CampaignPlan(**plan_json)
     actions = [a.value for a in plan.actions]
     n = len(plan.devices)
+    counts = {a.value: sum(a in (d.actions or plan.actions) for d in plan.devices) for a in plan.actions}
     delays = {k.value: v for k, v in plan.action_delays.items()}
     per_device = SECONDS_TO_OPEN_POST + sum(SECONDS_PER_ACTION + delays.get(a, 0) for a in actions)
     if plan.spread_minutes:
@@ -133,9 +149,9 @@ def summarize(plan_json: Optional[dict]) -> Optional[dict]:
         gap_max = plan.device_delay_max if plan.device_delay_max is not None else get_settings().comment_delay_max
         estimate = (n * per_device + max(n - 1, 0) * (gap_min + gap_max) / 2) / 60
     return {
-        "likes": n if "like" in actions else 0,
-        "comments": n if "comment" in actions else 0,
-        "shares": n if "share" in actions else 0,
+        "likes": counts.get("like", 0),
+        "comments": counts.get("comment", 0),
+        "shares": counts.get("share", 0),
         "comment_texts": [d.comment for d in plan.devices if d.comment] if "comment" in actions else [],
         "share_text": plan.share_text if "share" in actions else None,
         "start_at": plan.start_at,
@@ -167,8 +183,8 @@ def _record(db: Session, campaign: Campaign, actor: Optional[User], to_status: s
 
 def transition(db: Session, campaign: Campaign, action: str, actor: User,
                note: Optional[str] = None, version: Optional[str] = None,
-               scheduled_for: Optional[datetime] = None) -> None:
-    """Apply a workflow action. Raises CampaignError if it isn't allowed."""
+               scheduled_for: Optional[datetime] = None, devices: Optional[List[str]] = None) -> None:
+    """Apply a workflow action. Raises CampaignError if it isn't allowed. devices: for retry only."""
     who, allowed, to_status = TRANSITIONS[action]
     if who == "admin" and not actor.is_admin:
         raise CampaignError("Admin only")
@@ -204,12 +220,15 @@ def transition(db: Session, campaign: Campaign, action: str, actor: User,
     elif action in ("start", "retry"):
         if action == "retry" and not retry_pairs(db, campaign):
             raise CampaignError("Nothing to retry: every action either succeeded or needs checking on the phone")
+        moved = reassign_devices(db, campaign, devices, actor) if action == "retry" and devices else 0
         campaign.scheduled_for = scheduled_for
         campaign.retry_only = action == "retry"
         campaign.stop_requested = False
         campaign.waiting_reason = None
         if not note:
             note = f"Starts {scheduled_for:%d %b %Y %H:%M}" if scheduled_for else "Starts now"
+            if moved:
+                note += f" ({moved} device{'s' if moved != 1 else ''} replaced)"
 
     _record(db, campaign, actor, to_status, (note or "").strip() or None)
     _notify(db, campaign, to_status)
@@ -250,12 +269,54 @@ def update_request(db: Session, campaign: Campaign, user: User, data) -> None:
     audit(db, user.id, "campaign.edit_request", "campaign", campaign.id)
 
 
+def delete_campaign(db: Session, campaign: Campaign, user: User) -> None:
+    """The owner removes a campaign for good. Its runs stay in the admin's statistics."""
+    if campaign.user_id != user.id:
+        raise CampaignError("Only the campaign owner can do this")
+    db.refresh(campaign, with_for_update=True)  # the worker may be starting it right now
+    if campaign.status in NOT_DELETABLE:
+        raise CampaignError(f"A {STATUS_LABELS[campaign.status].lower()} campaign can't be deleted. "
+                            "Wait until it finishes, or ask the admin to stop it.")
+    name = campaign.title or f"Campaign #{campaign.id}"
+    label = STATUS_LABELS[campaign.status]
+    tell = campaign.status in TELL_ADMINS_IF_DELETED
+    audit(db, user.id, "campaign.deleted", "campaign", campaign.id, f"{name} ({label})")
+    # old notifications would link to a page that no longer exists
+    db.query(Notification).filter(Notification.campaign_id == campaign.id).delete(synchronize_session=False)
+    db.delete(campaign)
+    if tell:
+        settings = get_settings()
+        title = f"Campaign deleted: {name}"
+        notify(db, active_admins(db), "campaign.deleted", title, f"{user.name} deleted it (it was: {label})",
+               "/admin/campaigns", email_subject=f"[{settings.app_name}] {title}",
+               email_body=f"{user.name} <{user.email}> deleted the campaign. Its status was: {label}.", mailer=send_email)
+
+
+def send_message(db: Session, campaign: Campaign, admin: User, text: str) -> None:
+    """A message from the admin to the owner: in the timeline, the bell and by email. The status doesn't change."""
+    text = (text or "").strip()
+    if not text:
+        raise CampaignError("Write a message")
+    campaign.events.append(CampaignEvent(actor_id=admin.id, from_status=campaign.status,
+                                         to_status=MESSAGE_EVENT, note=text))
+    audit(db, admin.id, "campaign.message", "campaign", campaign.id, text)
+    settings = get_settings()
+    owner = campaign.user or db.get(User, campaign.user_id)
+    path = f"/app/campaigns/{campaign.id}"
+    title = f"Message about your campaign: {campaign.title or f'Campaign #{campaign.id}'}"
+    notify(db, [owner], "campaign.message", title, text, path, campaign.id,
+           email_subject=f"[{settings.app_name}] {title}",
+           email_body=f"Hi {owner.name},\n\nThe admin sent you a message about your campaign:\n\n{text}\n\n"
+                      f"{settings.app_base_url}{path}", mailer=send_email)
+
+
 # ---------------- running ----------------
 
 def planned_pairs(campaign: Campaign) -> List[tuple]:
     """(device_ip, action) for every action in the approved plan"""
     plan = campaign.proposed_plan or {}
-    return [(d["device_ip"], a) for d in plan.get("devices", []) for a in plan.get("actions", [])]
+    return [(d["device_ip"], a) for d in plan.get("devices", [])
+            for a in (d.get("actions") or plan.get("actions", []))]
 
 
 def latest_results(db: Session, campaign: Campaign) -> dict:
@@ -274,6 +335,100 @@ def retry_pairs(db: Session, campaign: Campaign) -> List[tuple]:
     latest = latest_results(db, campaign)
     return [p for p in planned_pairs(campaign)
             if p not in latest or latest[p].status in ("failed", "skipped")]
+
+
+def retry_jobs(db: Session, campaign: Campaign) -> List[dict]:
+    """retry_pairs grouped by device: what each one still has to do, and why it failed"""
+    latest = latest_results(db, campaign)
+    comments = {d["device_ip"]: d.get("comment") for d in (campaign.proposed_plan or {}).get("devices", [])}
+    jobs = {}
+    for ip, action in retry_pairs(db, campaign):
+        job = jobs.setdefault(ip, {"device_ip": ip, "actions": [], "comment": None, "error": None})
+        job["actions"].append(action)
+        if action == "comment":
+            job["comment"] = comments.get(ip)
+        r = latest.get((ip, action))
+        job["error"] = job["error"] or (r.error_message if r else None)
+    return list(jobs.values())
+
+
+def _can_take(db: Session, campaign: Campaign, jobs: List[dict]):
+    """can_take(ip, job): False if that device already did (or may have done) one of the job's actions
+    on this post, so nothing is posted twice from one account"""
+    todo = {(j["device_ip"], a) for j in jobs for a in j["actions"]}
+    taken = set(planned_pairs(campaign)) - todo
+    taken |= {k for k, r in latest_results(db, campaign).items() if r.status not in ("failed", "skipped")}
+    return lambda ip, job: not any((ip, a) in taken for a in job["actions"])
+
+
+def retry_options(db: Session, campaign: Campaign) -> dict:
+    """For the admin's device picker"""
+    jobs = retry_jobs(db, campaign)
+    can_take = _can_take(db, campaign, jobs)
+    own = [j["device_ip"] for j in jobs]
+    ips = list(dict.fromkeys(own + list(configured_devices())))
+    return {"jobs": jobs, "devices": [
+        {"device_ip": ip, "available": ip in own or any(can_take(ip, j) for j in jobs)} for ip in ips]}
+
+
+def reassign_devices(db: Session, campaign: Campaign, ips: List[str], admin: User) -> int:
+    """
+    Retry on these devices: one per device that still has work. A chosen device that has work of its own
+    keeps it; the others take over the rest, comment text included. Finished actions stay where they are.
+    Returns how many devices were replaced.
+    """
+    ips = list(dict.fromkeys(ip.strip() for ip in ips))
+    jobs = {j["device_ip"]: j for j in retry_jobs(db, campaign)}
+    if len(ips) != len(jobs):
+        raise CampaignError(f"Choose exactly {len(jobs)} device{'s' if len(jobs) != 1 else ''} ({len(ips)} chosen)")
+    known = set(configured_devices()) | set(jobs)
+    unknown = [ip for ip in ips if ip not in known]
+    if unknown:
+        raise CampaignError(f"Unknown devices (not in the device list): {', '.join(unknown)}")
+
+    can_take = _can_take(db, campaign, list(jobs.values()))
+    open_jobs = [ip for ip in jobs if ip not in ips]
+    owner_of = {}  # new device -> the device whose work it takes over
+
+    def place(new: str, seen: set) -> bool:
+        for old in open_jobs:
+            if old in seen or not can_take(new, jobs[old]):
+                continue
+            seen.add(old)
+            holder = next((n for n, o in owner_of.items() if o == old), None)
+            if holder is None or place(holder, seen):
+                owner_of[new] = old
+                return True
+        return False
+
+    for new in (ip for ip in ips if ip not in jobs):
+        if not place(new, set()):
+            raise CampaignError(f"{new} already did these actions on this post. Choose another device.")
+    if not owner_of:
+        return 0
+
+    plan = copy.deepcopy(campaign.proposed_plan)
+    entries = {d["device_ip"]: {**d, "actions": list(d.get("actions") or plan["actions"])} for d in plan["devices"]}
+    for old in owner_of.values():
+        left = [a for a in entries[old]["actions"] if a not in jobs[old]["actions"]]
+        if not left:
+            del entries[old]
+            continue
+        entries[old]["actions"] = left
+        if "comment" not in left:
+            entries[old]["comment"] = None
+    for new, old in owner_of.items():
+        entry = entries.setdefault(new, {"device_ip": new, "comment": None, "actions": []})
+        entry["actions"] = [a for a in plan["actions"] if a in entry["actions"] or a in jobs[old]["actions"]]
+        if "comment" in jobs[old]["actions"]:
+            entry["comment"] = jobs[old]["comment"]
+    plan["devices"] = list(entries.values())
+    campaign.proposed_plan = plan
+    campaign.plan = plan
+    # device names go in the audit log only: the owner sees the timeline
+    audit(db, admin.id, "campaign.retry_devices", "campaign", campaign.id,
+          ", ".join(f"{old} -> {new}" for new, old in owner_of.items()))
+    return len(owner_of)
 
 
 def progress(db: Session, campaign: Campaign) -> Optional[dict]:
@@ -419,6 +574,12 @@ def user_progress(db: Session, campaign: Campaign) -> Optional[dict]:
     return {a: {"done": c["done"], "total": c["total"]} for a, c in counts.items()}
 
 
+def latest_message(campaign: Campaign) -> Optional[dict]:
+    """The admin's message, if nothing has happened to the campaign since"""
+    e = campaign.events[-1] if campaign.events else None
+    return {"text": e.note, "at": e.created_at} if e and e.to_status == MESSAGE_EVENT else None
+
+
 def user_view(campaign: Campaign, viewer: User, db: Optional[Session] = None) -> dict:
     return {
         "id": campaign.id,
@@ -439,6 +600,8 @@ def user_view(campaign: Campaign, viewer: User, db: Optional[Session] = None) ->
         "can_edit": campaign.status in USER_EDITABLE,
         "can_cancel": campaign.status in TRANSITIONS["cancel"][1],
         "can_respond": campaign.status == S.PROPOSED,
+        "can_delete": campaign.status not in NOT_DELETABLE,
+        "latest_message": latest_message(campaign),
         "progress": user_progress(db, campaign) if db else None,
         "scheduled_for": campaign.scheduled_for if campaign.status == S.SCHEDULED else None,
         "started_at": campaign.started_at,

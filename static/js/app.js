@@ -252,6 +252,7 @@ const EVENT_TEXT = {
   user_approved: 'Plan approved', rejected: 'Request rejected', cancelled: 'Request cancelled',
   scheduled: 'Scheduled to run', running: 'Started running', completed: 'Completed',
   partial: 'Finished (partly)', failed: 'Finished (failed)', stopped: 'Stopped', interrupted: 'Interrupted',
+  message: '✉️ Message to the user',
 };
 
 /** One progress bar per action: progress = {like: {done, total, failed?...}, ...} */

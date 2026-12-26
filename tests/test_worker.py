@@ -334,3 +334,107 @@ def test_worker_status_reported(env):
     w = env["admin"].get("/api/admin/worker").json()
     assert w["alive"] is True
     assert env["admin"].get("/api/admin/campaigns").json()["worker"]["alive"] is True
+
+
+# ---------------- retry on other devices, messages, delete ----------------
+
+def run_with_failures(env, failures, **kw):
+    cid = approved_campaign(env, **kw)
+    FakeBot.outcomes = {k: (False, "Comment box not found") for k in failures}
+    env["admin"].post(f"/api/admin/campaigns/{cid}/start", json={"when": "now"})
+    env["worker"].tick()
+    FakeBot.outcomes, FakeBot.calls = {}, []
+    return cid
+
+
+def test_retry_on_another_device_moves_only_unfinished_actions(env):
+    cid = run_with_failures(env, [(DEVICES[1], "comment")])
+    opt = env["admin"].get(f"/api/admin/campaigns/{cid}/retry-options").json()
+    assert opt["jobs"] == [{"device_ip": DEVICES[1], "actions": ["comment"], "comment": "Comment number 1",
+                            "error": "Comment box not found"}]
+    # device 0 already commented on this post
+    assert {d["device_ip"]: d["available"] for d in opt["devices"]} == {
+        DEVICES[0]: False, DEVICES[1]: True, DEVICES[2]: True}
+
+    r = env["admin"].post(f"/api/admin/campaigns/{cid}/retry", json={"devices": [DEVICES[2]]})
+    assert r.status_code == 200, r.text
+    env["worker"].tick()
+    assert FakeBot.calls == [(DEVICES[2], "comment")]  # the like that worked isn't repeated
+    row = env["db"].query(PostAction).join(Device).filter(Device.device_ip == DEVICES[2]).one()
+    assert row.text == "Comment number 1"
+
+    a = status_of(env, cid)
+    assert a["status"] == "completed"
+    assert a["progress"]["like"]["total"] == a["progress"]["comment"]["total"] == 2
+    view = env["user"].get(f"/api/campaigns/{cid}").json()
+    assert (view["proposal"]["likes"], view["proposal"]["comments"]) == (2, 2)
+    assert sorted(view["proposal"]["comment_texts"]) == ["Comment number 0", "Comment number 1"]
+    assert "10.9.0" not in json.dumps(view)
+
+
+def test_retry_mix_of_same_and_other_device_and_chained_retry(env):
+    cid = run_with_failures(env, [(ip, a) for ip in DEVICES[:2] for a in ("like", "comment")])
+    FakeBot.outcomes = {(DEVICES[2], "comment"): (False, "no box")}
+    env["admin"].post(f"/api/admin/campaigns/{cid}/retry", json={"devices": [DEVICES[2], DEVICES[0]]})
+    env["worker"].tick()
+    assert sorted(FakeBot.calls) == sorted([(ip, a) for ip in (DEVICES[0], DEVICES[2]) for a in ("like", "comment")])
+    assert status_of(env, cid)["status"] == "partial"
+    # and back to the device that failed first
+    FakeBot.outcomes, FakeBot.calls = {}, []
+    r = env["admin"].post(f"/api/admin/campaigns/{cid}/retry", json={"devices": [DEVICES[1]]})
+    assert r.status_code == 200, r.text
+    env["worker"].tick()
+    assert FakeBot.calls == [(DEVICES[1], "comment")]
+    assert status_of(env, cid)["status"] == "completed"
+
+
+def test_retry_rejects_bad_device_choices(env):
+    cid = run_with_failures(env, [(DEVICES[1], "comment")])
+    url = f"/api/admin/campaigns/{cid}/retry"
+    for devices, msg in ([[DEVICES[0]], "already did"], [["10.9.9.9:5555"], "Unknown devices"],
+                         [DEVICES[1:], "exactly 1 device"]):
+        r = env["admin"].post(url, json={"devices": devices})
+        assert r.status_code == 409 and msg in r.json()["detail"]
+    assert status_of(env, cid)["status"] == "partial"
+    assert env["user"].get(f"/api/admin/campaigns/{cid}/retry-options").status_code == 403
+
+
+def test_admin_message_reaches_the_owner(env):
+    cid = run_with_failures(env, [(ip, "like") for ip in DEVICES], actions=("like",))
+    url = f"/api/admin/campaigns/{cid}/message"
+    assert env["admin"].post(url, json={"message": "  "}).status_code == 409
+    assert env["user"].post(url, json={"message": "x"}).status_code == 403
+    a = env["admin"].post(url, json={"message": "The post is private"}).json()
+    assert a["status"] == "failed" and a["can_retry"]  # still retryable
+    view = env["user"].get(f"/api/campaigns/{cid}").json()
+    assert view["latest_message"]["text"] == "The post is private"
+    assert view["timeline"][-1]["status"] == "message" and view["timeline"][-1]["by"] == "Admin"
+    assert any(n["body"] == "The post is private" for n in env["user"].get("/api/notifications").json()["items"])
+    assert (["wuser@example.com"], ) == tuple(to for to, s in env["emails"] if "Message about" in s)
+    # no longer the headline once the campaign moves on
+    env["admin"].post(f"/api/admin/campaigns/{cid}/retry", json={})
+    assert env["user"].get(f"/api/campaigns/{cid}").json()["latest_message"] is None
+
+
+def test_owner_deletes_campaign(env):
+    cid = approved_campaign(env)
+    url = f"/api/campaigns/{cid}"
+    env["admin"].post(f"/api/admin/campaigns/{cid}/start", json={"when": "now"})
+    assert not env["user"].get(url).json()["can_delete"]
+    assert env["user"].delete(url).status_code == 409           # scheduled
+    env["worker"].tick()
+    assert env["admin"].delete(url).status_code == 404          # not the owner
+    assert env["user"].get(url).json()["can_delete"]
+    run_id = env["db"].query(AutomationRun).filter(AutomationRun.campaign_id == cid).one().id
+    assert env["user"].delete(url).status_code == 200
+    assert env["user"].get(url).status_code == 404
+    assert cid not in [c["id"] for c in env["user"].get("/api/campaigns").json()]
+    env["db"].expire_all()
+    assert env["db"].get(AutomationRun, run_id).campaign_id is None  # history stays for the statistics
+    assert not any("deleted" in s for _, s in env["emails"])    # a completed one isn't news
+
+
+def test_deleting_an_open_campaign_tells_admins(env):
+    cid = approved_campaign(env)
+    assert env["user"].delete(f"/api/campaigns/{cid}").status_code == 200
+    assert any("Campaign deleted" in s and "wadmin@example.com" in to for to, s in env["emails"])

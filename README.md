@@ -11,12 +11,12 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 **Campaigns (users ↔ admin)**
 - A user sends a request: the post link, sample comments (English or Bangla), which actions they want, roughly how many accounts, a preferred time and notes.
 - The admin builds a plan on the campaign board: picks phones, writes a comment per phone (or fills them from the samples), chooses actions and timing, and sends a proposal with a message.
-- The user sees the plan as counts, the exact comment texts and the timing (**never phone details**), then **approves** it or **asks for changes**. They can cancel until they approve.
+- The user sees the plan as counts, the exact comment texts and the timing (**never phone details**), then **approves** it or **asks for changes**. They can cancel until they approve, and delete a campaign any time it isn't scheduled or running.
 - If the admin changes the plan after approval, the user has to approve again. Every step is kept in a timeline, and the other side gets an email.
 
 **AI comment rephrasing**
 - On **🔑 Settings** the admin picks a provider (OpenAI, Google Gemini, DeepSeek or any OpenAI-compatible API), enters an API key and model, and presses **Test**. Users never see this page.
-- In the plan builder, **🤖 Rephrase with AI** turns the user's sample comments into one different comment per selected phone, in the same language (Bangla stays Bangla), with an optional style note. **↻** on a row rewrites just that comment. The admin can still edit everything before sending the proposal, and the user previews the final comments.
+- In the plan builder, **🤖 Rephrase with AI** turns the user's sample comments into one different comment per selected phone (never the same one twice; if the AI can't write enough, the remaining phones are left empty and marked), in the same language (Bangla stays Bangla), with an optional style note. **↻** on a row rewrites just that comment. The admin can still edit everything before sending the proposal, and the user previews the final comments.
 - The key is stored encrypted in the database (derived from `JWT_SECRET`), used only by the server and never shown again: the page shows a hint like `sk-…abcd`. Only the sample comments are sent to the AI service.
 
 **Dashboard, notifications and audit log**
@@ -47,7 +47,8 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 - The admin presses **Start now** (or schedules it for the plan's start time). A separate **worker** process runs it, so it keeps going if the web server restarts or the browser is closed.
 - Several campaigns can run at once on different phones. A phone works on one run at a time, including runs started from the Automation page. A campaign whose phones are busy waits and shows which run has them.
 - Live progress: the admin sees every phone's result with the reason for failures, and the user sees counts only ("8 of 12 likes done").
-- **Stop** finishes the current action, then stops. **Retry failed & skipped** runs only what didn't work.
+- **Stop** finishes the current action, then stops. **Retry failed & skipped** runs only what didn't work, on the same phones or on others you pick. A replacement phone takes over the unfinished actions and the comment text; a phone that already did an action on the post can't be given it again.
+- **✉️ Message user** on the campaign page tells the user anything about that campaign, e.g. why it couldn't be done. They see it on their campaign page, in the bell and by email.
 - If the worker dies mid-run, the campaign is marked **Interrupted** when it comes back. An action that was half done is marked **Unknown** and never repeated automatically, so nothing is posted twice.
 
 ---
@@ -106,7 +107,7 @@ Optional:
 | Setting | What it does |
 |---|---|
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Sends emails. For Gmail use `smtp.gmail.com`, port `587`, your address as user/from, and a Google **app password** |
-| `GOOGLE_CLIENT_ID` | Turns on the "Sign in with Google" button (see below) |
+| `GOOGLE_CLIENT_ID` | Turns on the "Sign in with Google" button. Easier to set on the Settings page (see below) |
 | `APP_BASE_URL` | The address people open, used in email links (default `http://localhost:8000`) |
 | `COOKIE_SECURE` | Set `true` when the site runs on HTTPS |
 | `CORS_ORIGINS` | `*` or a comma-separated list of allowed origins |
@@ -149,13 +150,6 @@ python worker.py
 
 Without the worker, everything else works, but started campaigns wait. The campaign pages show a red warning when the worker isn't running. Only one worker can run at a time; a second one refuses to start. Stop it with `Ctrl + C`: running campaigns finish their current action and are marked *Interrupted*, so you can retry them later.
 
-The web server:
-
-```powershell
-.venv\Scripts\Activate.ps1
-python main.py
-```
-
 The server starts on **http://localhost:8000**. On the first start it creates the admin account from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. You can remove `ADMIN_PASSWORD` from `.env` after that.
 
 | Address | What it is |
@@ -164,19 +158,20 @@ The server starts on **http://localhost:8000**. On the first start it creates th
 | http://localhost:8000/admin/dashboard | Dashboard (admin home) |
 | http://localhost:8000/admin/campaigns | Campaign board (admin) |
 | http://localhost:8000/admin/audit | Audit log (admin) |
+| http://localhost:8000/admin/settings | Settings: AI provider and Google Sign-In (admin) |
 | http://localhost:8000/admin | Automation panel (admin) |
 | http://localhost:8000/admin/users | User management (admin) |
 | http://localhost:8000/docs | API documentation (Swagger) |
 | http://localhost:8000/health | Health check (shows if the database is connected) |
 
-Stop the server with `Ctrl + C`.
+Stop the server with `Ctrl + C`. It listens on all network interfaces, so other devices on your network can open it at `http://<this PC's IP>:8000` if the Windows firewall allows it.
 
 ### Campaign workflow
 
 1. **User:** **My campaigns → + New request**, fill in the post link and sample comments, then **Send request**.
 2. **Admin:** **Campaigns** shows it under *Needs attention*. Open it, tick the actions, pick phones (**Select N online** uses the requested number), press **✨ Fill comments from samples** and edit them, set the timing, write a message and press **📨 Send proposal**. **💾 Save draft** keeps your work without showing it to the user. **Reject request** asks for a reason.
 3. **User:** opens the campaign, reviews the plan and presses **✓ Approve plan** or **Request changes**.
-4. **Admin:** approved campaigns appear under *Approved, ready to run*. Open one and press **▶️ Start now**, or **⏰ Start at …** if the plan has a start time. Watch the progress and per-phone results; use **⏹ Stop** or **↻ Retry failed & skipped** as needed.
+4. **Admin:** approved campaigns appear under *Approved, ready to run*. Open one and press **▶️ Start now**, or **⏰ Start at …** if the plan has a start time. Watch the progress and per-phone results; use **⏹ Stop** or **↻ Retry failed & skipped** (it opens a device picker) as needed. If it can't be done, tell the user with **✉️ Message user**.
 5. **User:** sees the progress as counts and gets an email when it starts and when it finishes.
 
 ### Using the automation panel
@@ -259,8 +254,9 @@ app/
   auth/              Passwords, login tokens, Google verification, access checks
   models/            Database tables
   schemas/           API request/response shapes
-  routers/           /auth, /api/campaigns, /api/admin/campaigns, /api/admin/users and the HTML pages
-  services/          Campaign workflow, device locks and runs, user actions, notifications, email, audit log
+  routers/           /auth, /api/campaigns, /api/admin/... (campaigns, users, AI, settings) and the HTML pages
+  services/          Campaign workflow, device locks and runs, user actions, notifications, email, audit log,
+                     AI rephrasing, Google Sign-In setting, encryption of stored keys
   worker.py          Background worker that runs campaigns
 alembic/             Database migrations
 pages/               HTML pages (login, signup, admin/* incl. campaign board and plan builder, user/* campaigns)
@@ -271,6 +267,8 @@ tests/               Automated tests
 tools/ADBKeyboard.apk  Installed on phones for Bangla typing
 scripts/windows/     Start, auto-start, uninstall and backup scripts
 docker/              Container entrypoint (web / worker / adb)
+Dockerfile           One image for all three services
+docker-compose.yml   web, worker, adb and an optional PostgreSQL
 config.json          Phone list and default post URL
 main.py              Starts the web server
 worker.py            Starts the background worker (app/worker.py)
@@ -300,16 +298,22 @@ Phones on ADB over Wi-Fi are reconnected automatically (`adb connect`) the first
 
 ### Option B: Docker
 
+Needs Docker Compose 2.20 or newer. Stop the Windows version first (including the auto-start tasks): both use port 8000, and only one worker can run per database.
+
 ```powershell
 docker compose up -d --build                      # uses DATABASE_URL from .env
 docker compose --profile local-db up -d --build   # also runs PostgreSQL in a container
+docker compose ps                                 # web and worker should become "healthy"
 docker compose logs -f web worker                 # watch the logs
 docker compose down                               # stop
 ```
 
 - **Three containers from one image:** `web` (port `WEB_PORT`, default 8000), `worker`, and `adb`, a single adb server that web and worker share.
-- `web` applies database migrations when it starts; `worker` waits until `web` is healthy.
+- `web` applies database migrations when it starts (after the local database is ready, if you use it); `worker` waits until `web` is healthy.
+- `worker` is healthy while it keeps writing its heartbeat to the database. On `docker compose down` it gets up to 60 seconds to finish the current action.
 - Settings come from `.env`; `ADB_PATH` is set by compose. With the local database, set `DATABASE_URL=postgresql://fb:<POSTGRES_PASSWORD>@db:5432/fb_automation`.
+- **PostgreSQL installed on the same PC:** inside a container `localhost` is the container itself, so use `host.docker.internal` as the host in `DATABASE_URL`. PostgreSQL must accept connections from Docker.
+- Create an admin from the command line with `docker compose exec web python -m app.cli create-admin`.
 - `config.json` (the phone list) is mounted from the project folder, so edits from the UI are kept.
 - **First run:** the containers have their own adb key, so **each phone shows "Allow USB debugging?" once. Tap Allow** (tick "Always allow"). The key is kept in the `adb_keys` volume.
 - The containers must be able to reach the phones' IP addresses (192.168.x.x). With Docker Desktop on Windows they can by default.
@@ -322,11 +326,18 @@ docker compose down                               # stop
 pg_restore --clean --if-exists --dbname "<DATABASE_URL>" backups\fb_automation_<date>.dump
 ```
 
+With the `local-db` container the script can't reach the database, because `db` is only a name inside Docker. Back it up with this instead (change `fb` and `fb_automation` if you changed them in `.env`):
+
+```powershell
+docker compose exec db pg_dump -U fb -Fc --no-owner -f /tmp/fb.dump fb_automation
+docker compose cp db:/tmp/fb.dump backups/fb_automation_local.dump
+```
+
 Backups contain every account and campaign; keep them private (the folder is in `.gitignore`).
 
 ### Production checklist
 
-- [ ] `JWT_SECRET` is a long random string (the server refuses to start with a missing or short one). Changing it logs everyone out.
+- [ ] `JWT_SECRET` is a long random string (the server refuses to start with a missing or short one). Changing it logs everyone out, and the AI API key has to be entered again on the Settings page.
 - [ ] Served over **HTTPS** (e.g. behind IIS, Caddy or nginx), with `COOKIE_SECURE=true` and `APP_BASE_URL=https://your-domain`.
 - [ ] `CORS_ORIGINS` set to your own domain instead of `*`.
 - [ ] `API_DOCS=false` if the server is reachable from the internet.

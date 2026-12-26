@@ -40,6 +40,7 @@ def list_my_campaigns(user: User = Depends(require_active_user), db: Session = D
     return [{
         "id": c.id, "title": c.title, "post_url": c.post_url, "status": c.status,
         "requested_actions": c.requested_actions or [], "created_at": c.created_at, "updated_at": c.updated_at,
+        "can_delete": c.status not in svc.NOT_DELETABLE,
     } for c in rows]
 
 
@@ -66,6 +67,13 @@ def update(campaign_id: int, payload: CampaignUpdate, user: User = Depends(requi
     campaign = own_campaign(db, campaign_id, user)
     run(db, svc.update_request, db, campaign, user, payload)
     return svc.user_view(campaign, user, db)
+
+
+@router.delete("/{campaign_id}")
+def delete(campaign_id: int, user: User = Depends(require_active_user), db: Session = Depends(get_db)):
+    """Delete the campaign for good (not while it is scheduled or running)"""
+    run(db, svc.delete_campaign, db, own_campaign(db, campaign_id, user), user)
+    return {"message": "Campaign deleted"}
 
 
 @router.post("/{campaign_id}/approve", response_model=CampaignUserView)

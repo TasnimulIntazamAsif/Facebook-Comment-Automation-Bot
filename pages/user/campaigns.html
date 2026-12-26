@@ -50,20 +50,43 @@ function row(c) {
       </div>
       <div class="flex flex-wrap gap-1">${actionChips(c.requested_actions)}</div>
       <div class="w-28 text-right text-xs muted" title="${escapeHtml(fmtDate(c.updated_at))}">${timeAgo(c.updated_at)}</div>
+      ${c.can_delete ? `<button type="button" class="btn btn-ghost btn-icon shrink-0" title="Delete" aria-label="Delete campaign" onclick="deleteCampaign(event, ${c.id})">🗑️</button>` : '<span class="w-9 shrink-0"></span>'}
     </a>`;
+}
+
+let list = [];
+
+async function deleteCampaign(ev, id) {
+  ev.preventDefault();  // the button is inside the row's link
+  ev.stopPropagation();
+  const c = list.find(x => x.id === id);
+  if (!confirm(`Delete "${c.title || 'Campaign #' + id}"? This cannot be undone.`)) return;
+  try {
+    await api(`/api/campaigns/${id}`, {method: 'DELETE'});
+    toast('Campaign deleted');
+  } catch (e) { toast('❌ ' + e.message); }
+  load().catch(() => {});
+}
+
+async function load() {
+    list = await api('/api/campaigns');
+    $('list').innerHTML = list.map(row).join('');
+    $('empty').classList.toggle('hidden', list.length > 0);
+    const waiting = list.filter(c => c.status === 'proposed');
+    $('attention').classList.toggle('hidden', !waiting.length);
+    if (waiting.length) {
+      $('attention').innerHTML = `⏳ <b>${waiting.length} plan${waiting.length > 1 ? 's' : ''} waiting for your approval:</b> ` +
+        waiting.map(c => `<a class="font-semibold underline" href="/app/campaigns/${c.id}">${escapeHtml(c.title || 'Campaign #' + c.id)}</a>`).join(', ');
+    }
 }
 
 (async () => {
   try {
     await initPage();
-    const list = await api('/api/campaigns');
-    $('list').innerHTML = list.map(row).join('');
-    $('empty').classList.toggle('hidden', list.length > 0);
-    const waiting = list.filter(c => c.status === 'proposed');
-    if (waiting.length) {
-      $('attention').innerHTML = `⏳ <b>${waiting.length} plan${waiting.length > 1 ? 's' : ''} waiting for your approval:</b> ` +
-        waiting.map(c => `<a class="font-semibold underline" href="/app/campaigns/${c.id}">${escapeHtml(c.title || 'Campaign #' + c.id)}</a>`).join(', ');
-      $('attention').classList.remove('hidden');
+    await load();
+    if (new URLSearchParams(location.search).get('deleted')) {
+      toast('Campaign deleted');
+      history.replaceState(null, '', location.pathname);
     }
   } catch (e) { toast('❌ ' + e.message); }
 })();
