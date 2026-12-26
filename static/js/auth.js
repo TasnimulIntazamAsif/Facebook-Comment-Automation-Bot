@@ -23,7 +23,7 @@ async function setupGoogle(buttonId, blockId, text) {
   try { cfg = await api('/auth/config', {auth: false}); } catch (e) { return; }
   if (!cfg.google_client_id) return;
   const s = document.createElement('script');
-  s.src = 'https://accounts.google.com/gsi/client';
+  s.src = 'https://accounts.google.com/gsi/client?hl=en';  // button text in English, like the rest of the site
   s.async = true;
   s.onload = () => {
     google.accounts.id.initialize({
@@ -37,7 +37,7 @@ async function setupGoogle(buttonId, blockId, text) {
         }
       },
     });
-    google.accounts.id.renderButton($(buttonId), {theme: isDark() ? 'filled_black' : 'outline', size: 'large', text, shape: 'pill', width: 300});
+    google.accounts.id.renderButton($(buttonId), {theme: isDark() ? 'filled_black' : 'outline', size: 'large', text, shape: 'pill', width: 300, locale: 'en'});
     $(blockId).style.display = 'block';
   };
   document.head.appendChild(s);

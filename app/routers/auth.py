@@ -22,6 +22,7 @@ from app.schemas.auth import (
 from app.services.audit import audit
 from app.services.email import email_enabled
 from app.services import users as users_service
+from app.services import google_signin
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -59,9 +60,9 @@ def start_session(db: Session, request: Request, response: Response, user: User,
 
 
 @router.get("/config", response_model=AuthConfigResponse)
-def auth_config():
+def auth_config(db: Session = Depends(get_db)):
     """Public settings the login page needs"""
-    return {"google_client_id": get_settings().google_client_id or None, "email_enabled": email_enabled()}
+    return {"google_client_id": google_signin.client_id(db), "email_enabled": email_enabled()}
 
 
 @router.post("/signup", response_model=MeResponse, status_code=status.HTTP_201_CREATED)
@@ -92,7 +93,7 @@ def login(request: Request, response: Response, payload: LoginRequest, db: Sessi
 def google_login(request: Request, response: Response, payload: GoogleLoginRequest, db: Session = Depends(get_db)):
     """Log in or sign up with the ID token from the Google Sign-In button"""
     try:
-        identity = verify_google_token(payload.credential)
+        identity = verify_google_token(payload.credential, google_signin.client_id(db))
         user, created = users_service.find_or_create_google_user(db, identity)
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))

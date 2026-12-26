@@ -50,6 +50,7 @@ ACTION_LABELS = {
     "campaign.interrupted": "Campaign interrupted",
     "ai.settings_update": "AI settings changed",
     "ai.rephrase": "Comments rephrased with AI",
+    "auth.google_settings": "Google Sign-In settings changed",
 }
 
 

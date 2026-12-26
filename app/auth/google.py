@@ -1,11 +1,11 @@
 # app/auth/google.py
 """Verify the ID token that the Google Sign-In button gives the browser"""
 from dataclasses import dataclass
+from typing import Optional
 
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 
-from app.config import get_settings
 
 
 @dataclass
@@ -16,9 +16,8 @@ class GoogleIdentity:
     name: str
 
 
-def verify_google_token(token: str) -> GoogleIdentity:
+def verify_google_token(token: str, client_id: Optional[str]) -> GoogleIdentity:
     """Raises ValueError if the token is invalid or Google Sign-In is not configured"""
-    client_id = get_settings().google_client_id
     if not client_id:
         raise ValueError("Google Sign-In is not configured")
     info = id_token.verify_oauth2_token(token, google_requests.Request(), client_id)

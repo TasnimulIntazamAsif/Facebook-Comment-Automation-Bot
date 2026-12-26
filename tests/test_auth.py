@@ -216,7 +216,7 @@ def test_password_reset_flow(client, admin, monkeypatch):
 def fake_google(monkeypatch, **kw):
     identity = GoogleIdentity(sub=kw.get("sub", "g-123"), email=kw.get("email", "guser@example.com"),
                               email_verified=kw.get("verified", True), name="G User")
-    monkeypatch.setattr("app.routers.auth.verify_google_token", lambda token: identity)
+    monkeypatch.setattr("app.routers.auth.verify_google_token", lambda token, client_id=None: identity)
 
 
 def test_google_signup_creates_pending_account(client, db, monkeypatch):
@@ -243,3 +243,49 @@ def test_google_unverified_email_rejected(client, monkeypatch):
 def test_google_disabled_without_client_id(client):
     r = client.post("/auth/google", json={"credential": "x"})
     assert r.status_code == 401 and "not configured" in r.json()["detail"]
+
+
+# ---- Google Sign-In settings (admin UI) ----
+
+GOOD_ID = "1234567890-abcdefghijklmnop.apps.googleusercontent.com"
+
+
+def clear_google_setting(db):
+    from app.models import AppSetting
+    db.query(AppSetting).filter(AppSetting.key == "auth.google_client_id").delete(synchronize_session=False)
+    db.commit()
+
+
+def test_admin_sets_google_client_id_and_login_page_gets_it(client, db, admin, monkeypatch):
+    clear_google_setting(db)
+    monkeypatch.setattr("app.services.google_signin.get_settings",
+                        lambda: type("S", (), {"google_client_id": None})())
+    assert client.get("/auth/config").json()["google_client_id"] is None
+    a = as_admin(db, admin)
+    st = a.get("/api/admin/settings/google").json()
+    assert st == {"client_id": None, "enabled": False, "source": None}
+
+    assert a.put("/api/admin/settings/google", json={"client_id": "not-a-client-id"}).status_code == 400
+    st = a.put("/api/admin/settings/google", json={"client_id": GOOD_ID}).json()
+    assert st == {"client_id": GOOD_ID, "enabled": True, "source": "settings"}
+    assert TestClient(app).get("/auth/config").json()["google_client_id"] == GOOD_ID
+
+    # the Google login uses the saved client ID
+    seen = {}
+
+    def fake_verify(token, client_id=None):
+        seen["client_id"] = client_id
+        raise ValueError("bad token")
+    monkeypatch.setattr("app.routers.auth.verify_google_token", fake_verify)
+    TestClient(app).post("/auth/google", json={"credential": "x"})
+    assert seen["client_id"] == GOOD_ID
+
+    st = a.put("/api/admin/settings/google", json={"client_id": ""}).json()
+    assert st["enabled"] is False
+
+
+def test_google_settings_are_admin_only(client, db, admin):
+    uid = signup(client).json()["id"]
+    as_admin(db, admin).post(f"/api/admin/users/{uid}/approve")
+    assert client.get("/api/admin/settings/google").status_code == 403
+    assert client.put("/api/admin/settings/google", json={"client_id": GOOD_ID}).status_code == 403

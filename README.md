@@ -15,7 +15,7 @@ It is being turned into a multi-user SaaS. Admins control the phones and run the
 - If the admin changes the plan after approval, the user has to approve again. Every step is kept in a timeline, and the other side gets an email.
 
 **AI comment rephrasing**
-- On **🔑 AI settings** the admin picks a provider (OpenAI, Google Gemini, DeepSeek or any OpenAI-compatible API), enters an API key and model, and presses **Test**. Users never see this page.
+- On **🔑 Settings** the admin picks a provider (OpenAI, Google Gemini, DeepSeek or any OpenAI-compatible API), enters an API key and model, and presses **Test**. Users never see this page.
 - In the plan builder, **🤖 Rephrase with AI** turns the user's sample comments into one different comment per selected phone, in the same language (Bangla stays Bangla), with an optional style note. **↻** on a row rewrites just that comment. The admin can still edit everything before sending the proposal, and the user previews the final comments.
 - The key is stored encrypted in the database (derived from `JWT_SECRET`), used only by the server and never shown again: the page shows a hint like `sk-…abcd`. Only the sample comments are sent to the AI service.
 
@@ -208,10 +208,12 @@ python -m app.cli make-admin EMAIL    # promotes an existing account
 
 ### Turning on Google Sign-In
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services** → **Credentials**.
+1. Go to [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → **APIs & Services** → **Credentials** (set up the OAuth consent screen if asked: External, app name, your email).
 2. **Create credentials** → **OAuth client ID** → type **Web application**.
-3. Under **Authorized JavaScript origins**, add the address you use, e.g. `http://localhost:8000`.
-4. Copy the client ID into `.env` as `GOOGLE_CLIENT_ID=...` and restart the server.
+3. Under **Authorized JavaScript origins**, add the address you use, e.g. `http://localhost:8000` (and your real domain later).
+4. Copy the client ID, open **🔑 Settings → Google Sign-In** as admin, paste it and press **Save**. The "Sign in with Google" button appears on the login and sign-up pages right away, with no restart. (Setting `GOOGLE_CLIENT_ID` in `.env` also works; the Settings page wins if both are set.)
+
+No client secret is needed. While the consent screen is in *Testing* mode only its test users can sign in; publish it to let everyone in. New Google accounts wait for admin approval like any sign-up.
 
 ---
 

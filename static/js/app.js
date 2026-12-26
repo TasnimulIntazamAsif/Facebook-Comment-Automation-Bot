@@ -144,7 +144,7 @@ const ADMIN_LINKS = [
   {href: '/admin', label: '🤖 Automation'},
   {href: '/admin/users', label: '👥 Users', id: 'navPending'},
   {href: '/admin/audit', label: '🧾 Audit log'},
-  {href: '/admin/settings', label: '🔑 AI settings'},
+  {href: '/admin/settings', label: '🔑 Settings'},
 ];
 const USER_LINKS = [
   {href: '/app', label: '📋 My campaigns'},

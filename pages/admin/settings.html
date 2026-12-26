@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI settings · Admin</title>
+<title>Settings · Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -13,12 +13,45 @@
 </head>
 <body>
 <main class="mx-auto max-w-3xl px-4 py-8">
-  <h1 class="page-title">🔑 AI settings</h1>
-  <p class="page-sub mb-6">The AI rewrites the user's sample comments so each phone posts a different one. Only admins see this page.</p>
+  <h1 class="page-title">🔑 Settings</h1>
+  <p class="page-sub mb-6">Google Sign-In and the AI that rephrases comments. Only admins see this page.</p>
+
+  <!-- Google Sign-In -->
+  <section class="card mb-5" id="google">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h2 class="card-title !mb-0">Google Sign-In</h2>
+      <span id="gBadge"></span>
+    </div>
+    <p class="mb-4 text-sm muted">Lets people log in or sign up with their Google account. New Google accounts still wait for admin approval, like email sign-ups.</p>
+    <div class="alert" id="gAlert"></div>
+    <form id="gForm" class="space-y-4" autocomplete="off">
+      <div>
+        <label class="label" for="gClientId">OAuth client ID</label>
+        <input class="input font-mono text-xs" type="text" id="gClientId" maxlength="200"
+               placeholder="1234567890-abc123.apps.googleusercontent.com">
+        <p class="hint" id="gHint"></p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">Save</button>
+        <button class="btn btn-ghost text-rose-600 dark:text-rose-400 hidden" type="button" id="gOff" onclick="googleOff()">Turn off</button>
+      </div>
+    </form>
+    <details class="mt-5 rounded-xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+      <summary class="cursor-pointer font-semibold text-slate-800 dark:text-slate-200">How to get a client ID (5 minutes)</summary>
+      <ol class="mt-3 list-decimal space-y-2 pl-5 text-slate-700 dark:text-slate-300">
+        <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console → APIs &amp; Services → Credentials</a> (create a project if asked).</li>
+        <li>If asked, set up the <b>OAuth consent screen</b>: User type <b>External</b>, app name, your email. Save.</li>
+        <li><b>Create credentials → OAuth client ID</b>, Application type <b>Web application</b>.</li>
+        <li>Under <b>Authorized JavaScript origins</b> add: <code class="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800" id="gOrigin"></code> (and your real domain later, e.g. https://your-domain.com).</li>
+        <li>Create, copy the <b>Client ID</b>, paste it above and press Save. Open the login page: the Google button is there.</li>
+      </ol>
+      <p class="hint mt-3">No client secret is needed. While the consent screen is in "Testing" mode, only the Google accounts added as test users can sign in; publish it to allow everyone.</p>
+    </details>
+  </section>
 
   <section class="card mb-5">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h2 class="card-title !mb-0">Provider</h2>
+      <h2 class="card-title !mb-0">AI for comments</h2>
       <span id="statusBadge"></span>
     </div>
     <div class="alert" id="alert"></div>
@@ -148,10 +181,40 @@ async function clearKey() {
   } catch (err) { showAlert('alert', err.message); }
 }
 
+// ---------- Google Sign-In ----------
+
+function renderGoogle(g) {
+  $('gBadge').innerHTML = g.enabled ? '<span class="badge badge-green">On</span>' : '<span class="badge badge-muted">Off</span>';
+  $('gClientId').value = g.source === 'settings' ? g.client_id : '';
+  $('gHint').textContent = g.source === 'env' ? `Currently set in .env (${g.client_id}). A value saved here takes priority.`
+    : g.enabled ? 'The Google button is shown on the login and sign-up pages.'
+    : 'Off: the Google button is hidden.';
+  $('gOff').classList.toggle('hidden', g.source !== 'settings');
+}
+
+$('gForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  hideAlert('gAlert');
+  try {
+    const g = await api('/api/admin/settings/google', {method: 'PUT', json: {client_id: $('gClientId').value.trim() || null}});
+    renderGoogle(g);
+    showAlert('gAlert', g.enabled ? '✅ Saved. The Google button now shows on the login and sign-up pages.' : 'Saved. Google Sign-In is off.', true);
+  } catch (err) { showAlert('gAlert', err.message); }
+});
+
+async function googleOff() {
+  if (!confirm('Turn off Google Sign-In? Accounts made with Google can still log in with a password if they set one.')) return;
+  try { renderGoogle(await api('/api/admin/settings/google', {method: 'PUT', json: {client_id: null}})); toast('Google Sign-In turned off'); }
+  catch (err) { showAlert('gAlert', err.message); }
+}
+
 (async () => {
   try {
     await initPage();
-    cfg = await api('/api/admin/ai/settings');
+    $('gOrigin').textContent = location.origin;
+    const [g, c] = await Promise.all([api('/api/admin/settings/google'), api('/api/admin/ai/settings')]);
+    renderGoogle(g);
+    cfg = c;
     render();
   } catch (e) { toast('❌ ' + e.message); }
 })();
